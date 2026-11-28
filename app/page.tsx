@@ -99,7 +99,6 @@ export default async function HomePage() {
             />
           )
         )}
-        <div className="hero-shade" aria-hidden="true" />
         <div className="hero-inner">
           <div className="hero-copy">
             <p className="hero-kicker light">Aurora, Colorado · 100% halal</p>

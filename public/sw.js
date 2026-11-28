@@ -4,7 +4,7 @@
      so the menu shell still opens offline.
    - API calls are never cached (orders must always be live). */
 
-const CACHE = "madinah-v1";
+const CACHE = "madinah-v2"; // v2 (2026-11-28): bump forces all clients to drop the v1 cache
 const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

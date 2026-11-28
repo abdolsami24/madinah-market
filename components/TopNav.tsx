@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CART_EVENT, loadCart, cartItemCount } from "@/lib/cartClient";
+import { PICKUP_HOURS } from "@/lib/hours";
 
 const LINKS = [
   { href: "/", label: "Home" },
@@ -20,6 +21,20 @@ const LINKS = [
   { href: "/account", label: "Account" },
   { href: "/track", label: "Track order" },
 ];
+
+
+/** Compact top-bar time: 600 -> "10", 1185 -> "7:45" (no AM/PM, as before). */
+function compactTime(mins: number, alwaysMinutes: boolean): string {
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
+  const h = h24 % 12 === 0 ? 12 : h24 % 12;
+  return alwaysMinutes || m !== 0
+    ? `${h}:${String(m).padStart(2, "0")}`
+    : `${h}`;
+}
+
+// Same windows the ordering logic uses (lib/hours), so the bar can never drift.
+const PICKUP_BAR = `Pickup: Mon\u2013Sat ${compactTime(PICKUP_HOURS[1].open, false)}\u2013${compactTime(PICKUP_HOURS[1].close, true)} \u00b7 Sun ${compactTime(PICKUP_HOURS[0].open, false)}\u2013${compactTime(PICKUP_HOURS[0].close, true)}`;
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -65,7 +80,7 @@ export default function TopNav() {
       <div className="topbar">
         <span>📍 3126 S Parker Rd, Aurora, CO 80014</span>
         <a href="tel:+17207630786">📞 720-763-0786</a>
-        <span>🕙 Pickup: Mon–Sat 10–7:45 · Sun 10–6:45</span>
+        <span>🕙 {PICKUP_BAR}</span>
       </div>
       <header className="site-header">
         <div className="header-inner">
