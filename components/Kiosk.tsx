@@ -7,10 +7,29 @@
 // category rail + big touch cards, a bottom-sheet option picker, a
 // full-screen bag review and a confirmation screen with a giant
 // order number. Everything is a large touch target; nothing here
-// links to /admin, /kitchen or /account, and there is no sign-in,
-// delivery or points UI — pickup + pay at the counter only. The bag
-// screen offers an optional tip (preset $ buttons or a custom keypad
-// amount, default: no tip), collected at the counter with the total.
+// links to /admin, /kitchen or /account — pickup + pay at the counter
+// only. The bag screen offers an optional tip (preset $ buttons or a
+// custom keypad amount, default: no tip), collected at the counter
+// with the total.
+//
+// CHECK-IN (2026-11-28, owner-approved): a customer may OPTIONALLY
+// check in with JUST their phone number — no password, no SMS code,
+// no Supabase Phone provider (the owner's "easiest way" call). The
+// server (POST /api/kiosk/checkin, device-locked) finds or opens
+// their account and issues a short-lived signed token (15 minutes,
+// lib/kioskCheckin.ts) that this component keeps in memory only.
+// An account may carry a self-created 4-digit code: then check-in
+// returns only a 2-minute pending token and the PIN pad here trades
+// it (POST /api/kiosk/verify-pin) for the full token; after a
+// code-less check-in, a skippable screen offers to create the code
+// (POST /api/kiosk/set-pin). The code itself is never stored —
+// only a scrypt hash server-side (lib/kioskPin.ts).
+// The order then attaches to their account, earns loyalty points
+// and offers one-tap reorder of their last 3 orders (validated
+// server-side by /api/kiosk/me). Guest ordering is unchanged, and
+// EVERY reset (idle, post-confirmation, Start over) discards the
+// token, so the next person at the counter never sees the previous
+// one's account.
 //
 // Prices shown here are display-only: POST /api/kiosk/order rebuilds
 // and re-prices the order server-side before saving it.
@@ -33,6 +52,27 @@ interface CartLine {
 }
 
 type Screen = "attract" | "order" | "done";
+
+/** A checked-in customer, as /api/kiosk/me reports them. */
+interface CheckInUser {
+  name: string;
+  points: number | null;
+}
+
+/** One reorderable line, already validated + re-priced server-side. */
+interface RecentOrderLine {
+  id: string;
+  qty: number;
+  options: SelectedOption[];
+}
+
+interface RecentOrder {
+  id: number;
+  created_at: string;
+  total_cents: number;
+  lines: RecentOrderLine[];
+  skipped: string[];
+}
 
 const IDLE_MS = 20_000; // walk-away reset while ordering — 20s, matching Flash Order (owner, 2026-11-28)
 const DONE_MS = 15_000; // confirmation screen lifetime
@@ -71,6 +111,12 @@ export default function Kiosk({
   const [lockState, setLockState] = useState<"checking" | "locked" | "unlocked">(
     "checking"
   );
+  const [checkIn, setCheckIn] = useState<CheckInUser | null>(null);
+  const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const [pinScreen, setPinScreen] = useState<"create" | "change" | null>(null);
+  const [pendingReorder, setPendingReorder] = useState<RecentOrder | null>(null);
+  const [reorderNote, setReorderNote] = useState<string | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
 
   // Device lock: ask the server whether THIS browser is the store's
@@ -91,6 +137,50 @@ export default function Kiosk({
       alive = false;
     };
   }, []);
+
+  // ---- Check-in session -------------------------------------------------
+  // The check-in token lives in this state and NOWHERE else (memory
+  // only — a page reload is a sign-out). It is presented as a Bearer
+  // token to /api/kiosk/me and /api/kiosk/order, which verify its
+  // signature + 15-minute expiry server-side.
+
+  const [checkinToken, setCheckinToken] = useState<string | null>(null);
+
+  /** Loads name/points/recent orders for a check-in token. */
+  const loadMe = async (token: string): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/kiosk/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return false;
+      const d = (await res.json()) as {
+        name?: string | null;
+        points_balance?: number | null;
+        recent_orders?: RecentOrder[];
+      };
+      const displayName = d.name?.trim() || "friend";
+      setCheckIn({ name: displayName, points: d.points_balance ?? null });
+      setRecentOrders(d.recent_orders ?? []);
+      // Prefill the order name once — the kitchen calls this name out.
+      if (displayName !== "friend") {
+        setName((prev) => prev || displayName.split(" ")[0].slice(0, 40));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** Signs the customer out: discard the token, clear check-in state. */
+  const signOutCustomer = () => {
+    setCheckinToken(null);
+    setCheckIn(null);
+    setRecentOrders([]);
+    setCheckInOpen(false);
+    setPinScreen(null);
+    setPendingReorder(null);
+    setReorderNote(null);
+  };
 
   const unavailable = useMemo(() => new Set(unavailableIds), [unavailableIds]);
   const photoOf = (m: MenuItem) => photos[m.id] ?? m.image;
@@ -116,6 +206,10 @@ export default function Kiosk({
     setConfirmed(null);
     setCategory(categories[0] ?? "");
     setScreen("attract");
+    // Privacy: a checked-in customer is signed out on EVERY reset —
+    // idle walk-away, post-confirmation and Start over all land here —
+    // so the next customer never sees the previous account.
+    signOutCustomer();
   };
 
   // Attract photo rotation.
@@ -186,14 +280,75 @@ export default function Kiosk({
     );
   };
 
+  /**
+   * Loads a past order's validated lines into the bag, priced from
+   * TODAY's menu (the server already re-validated and re-priced the
+   * options in /api/kiosk/me; the base price comes from the same menu
+   * this page renders). Dropped dishes were reported by the server in
+   * `skipped` and are announced here, never silently swallowed.
+   */
+  const applyReorder = (order: RecentOrder) => {
+    const byKey = new Map<string, CartLine>();
+    for (const l of order.lines) {
+      const item = menu.find((m) => m.id === l.id);
+      if (!item) continue; // server validated it — belt and braces
+      const key = `${l.id}||${optionsSignature(l.options)}`;
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.qty = Math.min(50, existing.qty + l.qty);
+        continue;
+      }
+      byKey.set(key, {
+        key,
+        id: l.id,
+        name: item.name,
+        photo: photoOf(item),
+        unit_cents:
+          item.price_cents +
+          l.options.reduce((s, o) => s + o.price_delta_cents, 0),
+        options: l.options,
+        qty: Math.min(50, l.qty),
+      });
+    }
+    setCart([...byKey.values()]);
+    setTipCents(0);
+    setTipIsCustom(false);
+    setPendingReorder(null);
+    setReorderNote(
+      order.skipped.length > 0
+        ? `Added your order — but ${order.skipped.join(", ")} ${
+            order.skipped.length === 1 ? "isn't" : "aren't"
+          } available today, so we left ${
+            order.skipped.length === 1 ? "it" : "them"
+          } out.`
+        : "Added your order — check it over, then place it when ready."
+    );
+  };
+
+  /** Reorder tap: straight into an empty bag; confirm before replacing. */
+  const requestReorder = (order: RecentOrder) => {
+    if (cart.length > 0) {
+      setPendingReorder(order);
+    } else {
+      applyReorder(order);
+    }
+  };
+
   const placeOrder = async () => {
     if (cart.length === 0 || placing) return;
     setPlacing(true);
     setPlaceError(null);
     try {
+      // Checked in? Attach the account so the order earns points. The
+      // token rides in the header only — the server verifies it and a
+      // stale one comes back 401 (handled below), never a guest order.
+      const token = checkIn ? checkinToken : null;
       const res = await fetch("/api/kiosk/order", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           items: cart.map((l) => ({
             id: l.id,
@@ -210,6 +365,15 @@ export default function Kiosk({
         total_cents?: number;
         error?: string;
       } | null;
+      if (res.status === 401) {
+        // The check-in session died between check-in and ordering.
+        // The order was NOT placed — drop the stale session and say
+        // so plainly; the bag is untouched so they can retry at once.
+        signOutCustomer();
+        throw new Error(
+          "Your check-in expired, so this order wasn't placed. Please check in again — or place it as a guest."
+        );
+      }
       if (!res.ok || !data?.ok || typeof data.order_id !== "number") {
         throw new Error(
           data?.error || "Something went wrong — please ask at the counter."
@@ -245,38 +409,89 @@ export default function Kiosk({
       )}
 
       {lockState === "unlocked" && screen === "attract" && (
-        <button
-          type="button"
-          className="kiosk-attract"
-          onClick={() => {
-            bumpActivity();
-            setScreen("order");
-          }}
-          aria-label="Tap to order"
-        >
-          {attractPhotos.length > 0 && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              className="kiosk-attract-photo"
-              src={attractPhotos[attractIdx % attractPhotos.length]}
-              alt=""
-            />
+        <div className="kiosk-attract-wrap">
+          <button
+            type="button"
+            className="kiosk-attract"
+            onClick={() => {
+              bumpActivity();
+              setScreen("order");
+            }}
+            aria-label="Tap to order"
+          >
+            {attractPhotos.length > 0 && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                className="kiosk-attract-photo"
+                src={attractPhotos[attractIdx % attractPhotos.length]}
+                alt=""
+              />
+            )}
+            <span className="kiosk-attract-shade" />
+            <span className="kiosk-attract-copy">
+              <span className="kiosk-brand">MADINAH MARKET</span>
+              <span className="kiosk-attract-sub">
+                Aurora, Colorado · 100% Halal
+              </span>
+              <span className="kiosk-tap">Tap to Order</span>
+              <span className="kiosk-attract-hint">
+                Kabobs · Platters · Sandwiches — made fresh to order
+              </span>
+            </span>
+            <span className="kiosk-attract-foot">
+              3126 S Parker Rd, Aurora, CO · 720-763-0786
+            </span>
+          </button>
+          {checkIn ? (
+            <span className="kiosk-attract-chip">
+              ⭐ {checkIn.name}
+              {checkIn.points !== null ? ` · ${checkIn.points} pts` : ""}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="kiosk-checkin-btn"
+              onClick={() => {
+                bumpActivity();
+                setCheckInOpen(true);
+              }}
+            >
+              ⭐ Check in for rewards
+            </button>
           )}
-          <span className="kiosk-attract-shade" />
-          <span className="kiosk-attract-copy">
-            <span className="kiosk-brand">MADINAH MARKET</span>
-            <span className="kiosk-attract-sub">
-              Aurora, Colorado · 100% Halal
-            </span>
-            <span className="kiosk-tap">Tap to Order</span>
-            <span className="kiosk-attract-hint">
-              Kabobs · Platters · Sandwiches — made fresh to order
-            </span>
-          </span>
-          <span className="kiosk-attract-foot">
-            3126 S Parker Rd, Aurora, CO · 720-763-0786
-          </span>
-        </button>
+        </div>
+      )}
+
+      {lockState === "unlocked" && checkInOpen && !checkIn && (
+        <CheckInPanel
+          onClose={() => setCheckInOpen(false)}
+          onCheckedIn={async (token, info, needsPinOffer) => {
+            setCheckinToken(token);
+            setCheckIn({
+              name: info.name?.trim() || "friend",
+              points: info.points,
+            });
+            if (info.name?.trim()) {
+              setName(
+                (prev) => prev || info.name!.trim().split(" ")[0].slice(0, 40)
+              );
+            }
+            // Refresh from /me: canonical name + points + recent orders.
+            await loadMe(token);
+            setCheckInOpen(false);
+            // Checked in without a code? Offer to create one for next
+            // time (skippable — the SetPinScreen has Skip).
+            if (needsPinOffer) setPinScreen("create");
+          }}
+        />
+      )}
+
+      {lockState === "unlocked" && pinScreen && checkinToken && (
+        <SetPinScreen
+          token={checkinToken}
+          mode={pinScreen}
+          onDone={() => setPinScreen(null)}
+        />
       )}
 
       {lockState === "unlocked" && screen === "order" && (
@@ -286,6 +501,21 @@ export default function Kiosk({
               <span className="kiosk-head-name">MADINAH MARKET</span>
               <span className="kiosk-head-sub">Pickup · Pay at the counter</span>
             </div>
+            {checkIn && (
+              <div className="kiosk-user-chip">
+                <span>
+                  ⭐ {checkIn.name}
+                  {checkIn.points !== null ? ` · ${checkIn.points} pts` : ""}
+                </span>
+                <button
+                  type="button"
+                  className="kiosk-chip-out"
+                  onClick={signOutCustomer}
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
             <button type="button" className="kiosk-startover" onClick={resetAll}>
               ↺ Start over
             </button>
@@ -352,10 +582,14 @@ export default function Kiosk({
             <button
               type="button"
               className="kiosk-review-btn"
-              disabled={cartCount === 0}
+              disabled={
+                cartCount === 0 && !(checkIn && recentOrders.length > 0)
+              }
               onClick={() => setBagOpen(true)}
             >
-              Review order →
+              {cartCount === 0 && checkIn && recentOrders.length > 0
+                ? "Your orders ⭐"
+                : "Review order →"}
             </button>
           </footer>
 
@@ -381,6 +615,88 @@ export default function Kiosk({
                   ✕
                 </button>
               </header>
+              {!checkIn ? (
+                <button
+                  type="button"
+                  className="kiosk-bag-checkin"
+                  onClick={() => setCheckInOpen(true)}
+                >
+                  ⭐ Check in for rewards — earn points on this order
+                </button>
+              ) : (
+                <div className="kiosk-bag-account">
+                  <div className="kiosk-bag-account-head">
+                    <span>
+                      ⭐ Checked in as <strong>{checkIn.name}</strong>
+                      {checkIn.points !== null
+                        ? ` · ${checkIn.points} pts`
+                        : ""}
+                    </span>
+                    <span className="kiosk-bag-account-btns">
+                      <button
+                        type="button"
+                        className="kiosk-chip-out ghost"
+                        onClick={() => setPinScreen("change")}
+                      >
+                        🔑 Code
+                      </button>
+                      <button
+                        type="button"
+                        className="kiosk-chip-out"
+                        onClick={signOutCustomer}
+                      >
+                        Sign out
+                      </button>
+                    </span>
+                  </div>
+                  {recentOrders.length > 0 && (
+                    <div className="kiosk-recent">
+                      <span className="kiosk-recent-title">
+                        Your recent orders — tap to reorder
+                      </span>
+                      {recentOrders.map((o) => (
+                        <div className="kiosk-recent-card" key={o.id}>
+                          <div className="kiosk-recent-main">
+                            <strong>
+                              {new Date(o.created_at).toLocaleDateString(
+                                "en-US",
+                                { month: "short", day: "numeric" }
+                              )}{" "}
+                              · {formatCents(o.total_cents)}
+                            </strong>
+                            <span>
+                              {o.lines
+                                .map((l) => {
+                                  const item = menu.find((m) => m.id === l.id);
+                                  return `${l.qty} × ${item?.name ?? "Item"}`;
+                                })
+                                .join(" · ")}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="kiosk-recent-btn"
+                            onClick={() => requestReorder(o)}
+                          >
+                            Reorder
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {reorderNote && (
+                    <p className="kiosk-reorder-note" role="status">
+                      {reorderNote}
+                    </p>
+                  )}
+                  {cart.length === 0 && (
+                    <p className="kiosk-bag-empty-note">
+                      Your bag is empty — add something from the menu, or
+                      reorder a favorite above.
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="kiosk-bag-lines">
                 {cart.map((l) => (
                   <div className="kiosk-bag-line" key={l.key}>
@@ -519,6 +835,39 @@ export default function Kiosk({
               )}
             </div>
           )}
+
+          {pendingReorder && (
+            <div className="kiosk-panel-scrim" role="presentation">
+              <div
+                className="kiosk-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Replace your bag?"
+              >
+                <h3 className="kiosk-panel-title">Replace your bag?</h3>
+                <p className="kiosk-panel-text">
+                  Your bag already has items in it. Reordering will replace
+                  them with that past order.
+                </p>
+                <div className="kiosk-panel-actions">
+                  <button
+                    type="button"
+                    className="kiosk-panel-ghost"
+                    onClick={() => setPendingReorder(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="kiosk-panel-primary"
+                    onClick={() => applyReorder(pendingReorder)}
+                  >
+                    Replace my bag
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -535,6 +884,12 @@ export default function Kiosk({
             Please pay <strong>{formatCents(confirmed.total)}</strong> at the
             counter and listen for your number.
           </p>
+          {checkIn && Math.floor(confirmed.total / 100) > 0 && (
+            <p className="kiosk-done-points">
+              ⭐ {checkIn.name}, you earned{" "}
+              {Math.floor(confirmed.total / 100)} points on this order!
+            </p>
+          )}
           <button type="button" className="kiosk-done-btn" onClick={resetAll}>
             Done
           </button>
@@ -781,6 +1136,470 @@ function TipPad({
             onClick={() => onConfirm(cents)}
           >
             Add tip
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Check-in panel: phone pad first, then — only when the account has
+ * a self-created 4-digit code — a PIN pad. POST /api/kiosk/checkin
+ * (device-locked) finds or opens the account: no code on file → a
+ * full check-in token comes straight back; code on file → only a
+ * 2-minute pending token, and POST /api/kiosk/verify-pin exchanges
+ * it (code + pending token) for the full token. Wrong codes shake
+ * and clear, the server counts attempts inside the pending token
+ * (5 max), and "Continue as guest" is visible on every step. Every
+ * failure is a plain sentence — never a raw server error.
+ */
+function CheckInPanel({
+  onClose,
+  onCheckedIn,
+}: {
+  onClose: () => void;
+  onCheckedIn: (
+    token: string,
+    info: { name: string | null; points: number | null },
+    needsPinOffer: boolean
+  ) => void | Promise<void>;
+}) {
+  const [step, setStep] = useState<"phone" | "pin">("phone");
+  const [digits, setDigits] = useState("");
+  const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const pretty = (() => {
+    const a = digits.slice(0, 3);
+    const b = digits.slice(3, 6);
+    const c = digits.slice(6, 10);
+    if (digits.length <= 3) return digits ? `(${a}` : "(555) 123-4567";
+    if (digits.length <= 6) return `(${a}) ${b}`;
+    return `(${a}) ${b}-${c}`;
+  })();
+
+  const pressDigit = (d: string) => {
+    setError(null);
+    setDigits((prev) => (prev.length >= 10 ? prev : prev + d));
+  };
+  const phoneKeys: { label: string; act: () => void; fn?: boolean }[] = [
+    ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({
+      label: d,
+      act: () => pressDigit(d),
+    })),
+    { label: "Clear", fn: true, act: () => setDigits("") },
+    { label: "0", act: () => pressDigit("0") },
+    { label: "⌫", fn: true, act: () => setDigits((p) => p.slice(0, -1)) },
+  ];
+
+  const submitPhone = async () => {
+    if (digits.length !== 10 || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/kiosk/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: `+1${digits}` }),
+      });
+      const d = (await res.json().catch(() => null)) as {
+        pin_state?: string;
+        pending_token?: string;
+        token?: string;
+        name?: string | null;
+        points?: number | null;
+      } | null;
+      if (!res.ok) {
+        setError(
+          res.status === 400
+            ? "That number doesn't look right — please check it and try again."
+            : "Check-in isn't available yet — please continue as guest."
+        );
+        return;
+      }
+      if (d?.pin_state === "required" && d.pending_token) {
+        // This account has a code — ask for it before anything else.
+        setPendingToken(d.pending_token);
+        setPin("");
+        setStep("pin");
+        return;
+      }
+      if (d?.token) {
+        await onCheckedIn(
+          d.token,
+          { name: d.name ?? null, points: d.points ?? null },
+          true // no code on file → offer to create one
+        );
+        return;
+      }
+      setError("Check-in isn't available yet — please continue as guest.");
+    } catch {
+      setError("Check-in isn't available yet — please continue as guest.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitPin = async (value: string) => {
+    if (!pendingToken || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/kiosk/verify-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pending_token: pendingToken, pin: value }),
+      });
+      const d = (await res.json().catch(() => null)) as {
+        token?: string;
+        name?: string | null;
+        points?: number | null;
+        pending_token?: string | null;
+        error?: string;
+      } | null;
+      if (res.ok && d?.token) {
+        await onCheckedIn(
+          d.token,
+          { name: d.name ?? null, points: d.points ?? null },
+          false // already has a code
+        );
+        return;
+      }
+      // Wrong code (or the door closed): shake, clear, and swap in
+      // the fresh pending token while attempts remain.
+      setShakeKey((k) => k + 1);
+      setPin("");
+      if (d?.pending_token) setPendingToken(d.pending_token);
+      setError(d?.error || "That code didn't match — please try again.");
+    } catch {
+      setShakeKey((k) => k + 1);
+      setPin("");
+      setError("Something went wrong — please try again, or continue as guest.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pressPinDigit = (d: string) => {
+    if (busy || pin.length >= 4) return;
+    setError(null);
+    const next = pin + d;
+    setPin(next);
+    if (next.length === 4) void submitPin(next);
+  };
+  const pinKeys: { label: string; act: () => void; fn?: boolean }[] = [
+    ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({
+      label: d,
+      act: () => pressPinDigit(d),
+    })),
+    {
+      label: "Clear",
+      fn: true,
+      act: () => {
+        if (!busy) {
+          setError(null);
+          setPin("");
+        }
+      },
+    },
+    { label: "0", act: () => pressPinDigit("0") },
+    {
+      label: "⌫",
+      fn: true,
+      act: () => {
+        if (!busy) {
+          setError(null);
+          setPin((p) => p.slice(0, -1));
+        }
+      },
+    },
+  ];
+
+  return (
+    <div className="kiosk-panel-scrim" onClick={onClose} role="presentation">
+      <div
+        className="kiosk-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Check in for rewards"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {step === "phone" ? (
+          <>
+            <h3 className="kiosk-panel-title">⭐ Check in for rewards</h3>
+            <p className="kiosk-panel-text">
+              Just your mobile number. Your order earns points, and your
+              favorites are one tap away.
+            </p>
+            <span
+              className={`kiosk-phone-display${digits ? "" : " placeholder"}`}
+              aria-label="Phone number"
+            >
+              {pretty}
+            </span>
+            <div className="kiosk-pad">
+              {phoneKeys.map((k) => (
+                <button
+                  key={k.label}
+                  type="button"
+                  className={`kiosk-pad-btn dark${k.fn ? " fn" : ""}`}
+                  onClick={k.act}
+                  disabled={busy}
+                  aria-label={k.fn ? k.label : `Digit ${k.label}`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            {error && (
+              <p className="kiosk-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="kiosk-panel-actions">
+              <button
+                type="button"
+                className="kiosk-panel-ghost"
+                onClick={onClose}
+                disabled={busy}
+              >
+                Continue as guest
+              </button>
+              <button
+                type="button"
+                className="kiosk-panel-primary"
+                disabled={busy || digits.length !== 10}
+                onClick={submitPhone}
+              >
+                {busy ? "Checking in…" : "Check in"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h3 className="kiosk-panel-title">Your 4-digit code</h3>
+            <p className="kiosk-panel-text">
+              {pretty} has a code. Enter it to check in.
+            </p>
+            <div
+              key={shakeKey}
+              className={`kiosk-pin-dots in-panel${shakeKey > 0 ? " shake" : ""}`}
+              aria-hidden="true"
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <span
+                  key={i}
+                  className={`kiosk-pin-dot${i < pin.length ? " filled" : ""}`}
+                />
+              ))}
+            </div>
+            {error && (
+              <p className="kiosk-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="kiosk-pad">
+              {pinKeys.map((k) => (
+                <button
+                  key={k.label}
+                  type="button"
+                  className={`kiosk-pad-btn dark${k.fn ? " fn" : ""}`}
+                  onClick={k.act}
+                  disabled={busy}
+                  aria-label={k.fn ? k.label : `Digit ${k.label}`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <div className="kiosk-panel-actions">
+              <button
+                type="button"
+                className="kiosk-panel-ghost"
+                onClick={onClose}
+                disabled={busy}
+              >
+                Continue as guest
+              </button>
+              <button
+                type="button"
+                className="kiosk-panel-ghost"
+                disabled={busy}
+                onClick={() => {
+                  setStep("phone");
+                  setPin("");
+                  setPendingToken(null);
+                  setError(null);
+                }}
+              >
+                Start over
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Set-PIN screen: the skippable offer shown right after a PIN-less
+ * check-in ("create" mode) and the code changer opened from the
+ * checked-in bag ("change" mode). Same 4-dot pad; the finished code
+ * POSTs to /api/kiosk/set-pin with the full check-in token. Until
+ * the owner runs the PIN migration, that route answers "not
+ * available yet" — shown here as a plain sentence with an OK button;
+ * the customer stays checked in either way.
+ */
+function SetPinScreen({
+  token,
+  mode,
+  onDone,
+}: {
+  token: string;
+  mode: "create" | "change";
+  onDone: () => void;
+}) {
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const submit = async (value: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/kiosk/set-pin", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ pin: value }),
+      });
+      const d = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (res.ok && d?.ok) {
+        setSaved(true);
+        setTimeout(onDone, 1100);
+        return;
+      }
+      setShakeKey((k) => k + 1);
+      setPin("");
+      setMessage(
+        d?.error || "Codes aren't available yet — you're checked in for today."
+      );
+    } catch {
+      setShakeKey((k) => k + 1);
+      setPin("");
+      setMessage("Codes aren't available yet — you're checked in for today.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pressDigit = (d: string) => {
+    if (busy || saved || pin.length >= 4) return;
+    const next = pin + d;
+    setPin(next);
+    if (next.length === 4) void submit(next);
+  };
+  const keys: { label: string; act: () => void; fn?: boolean }[] = [
+    ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({
+      label: d,
+      act: () => pressDigit(d),
+    })),
+    {
+      label: "Clear",
+      fn: true,
+      act: () => {
+        if (!busy) setPin("");
+      },
+    },
+    { label: "0", act: () => pressDigit("0") },
+    {
+      label: "⌫",
+      fn: true,
+      act: () => {
+        if (!busy) setPin((p) => p.slice(0, -1));
+      },
+    },
+  ];
+
+  return (
+    <div className="kiosk-panel-scrim" role="presentation">
+      <div
+        className="kiosk-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={
+          mode === "create" ? "Create your 4-digit code" : "Change your code"
+        }
+      >
+        <h3 className="kiosk-panel-title">
+          {saved
+            ? "✓ Code saved"
+            : mode === "create"
+              ? "Create your 4-digit code"
+              : "Change your code"}
+        </h3>
+        <p className="kiosk-panel-text">
+          {saved
+            ? "Next visit: your number + this code. That's it."
+            : mode === "create"
+              ? "For next time: check in with your number + this code. Only you know it — pick 4 digits you'll remember."
+              : "Choose a new 4-digit code. It replaces the old one right away."}
+        </p>
+        {!saved && (
+          <>
+            <div
+              key={shakeKey}
+              className={`kiosk-pin-dots in-panel${shakeKey > 0 ? " shake" : ""}`}
+              aria-hidden="true"
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <span
+                  key={i}
+                  className={`kiosk-pin-dot${i < pin.length ? " filled" : ""}`}
+                />
+              ))}
+            </div>
+            <div className="kiosk-pad">
+              {keys.map((k) => (
+                <button
+                  key={k.label}
+                  type="button"
+                  className={`kiosk-pad-btn dark${k.fn ? " fn" : ""}`}
+                  onClick={k.act}
+                  disabled={busy}
+                  aria-label={k.fn ? k.label : `Digit ${k.label}`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {message && (
+          <p className="kiosk-panel-notice" role="status">
+            {message}
+          </p>
+        )}
+        <div className="kiosk-panel-actions">
+          <button
+            type="button"
+            className="kiosk-panel-ghost"
+            onClick={onDone}
+            disabled={busy}
+          >
+            {saved ? "Done" : message ? "OK" : mode === "create" ? "Skip" : "Cancel"}
           </button>
         </div>
       </div>

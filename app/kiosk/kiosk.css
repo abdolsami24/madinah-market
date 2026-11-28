@@ -1041,3 +1041,320 @@
   font-size: 21px;
   font-weight: 600;
 }
+
+/* ---- Check-in (phone + password, 2026-11-28) --------------------------- */
+
+.kiosk-attract-wrap {
+  position: absolute;
+  inset: 0;
+}
+
+.kiosk-checkin-btn {
+  position: absolute;
+  top: 26px;
+  right: 26px;
+  z-index: 3;
+  min-height: 72px;
+  padding: 14px 28px;
+  border-radius: 999px;
+  border: 2px solid var(--saffron);
+  background: rgba(10, 18, 38, 0.72);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.kiosk-checkin-btn:active {
+  background: var(--saffron);
+  color: var(--stage-dark);
+}
+
+.kiosk-attract-chip {
+  position: absolute;
+  top: 26px;
+  right: 26px;
+  z-index: 3;
+  padding: 16px 26px;
+  border-radius: 999px;
+  background: var(--saffron);
+  color: var(--stage-dark);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.kiosk-user-chip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(247, 245, 239, 0.1);
+  border: 1px solid rgba(247, 245, 239, 0.3);
+  border-radius: 999px;
+  padding: 8px 10px 8px 22px;
+  font-size: 21px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.kiosk-chip-out {
+  min-height: 52px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--saffron);
+  color: var(--stage-dark);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.kiosk-bag-checkin {
+  margin-top: 18px;
+  min-height: 76px;
+  width: 100%;
+  border-radius: 16px;
+  border: 2px dashed var(--saffron);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 23px;
+  font-weight: 700;
+  padding: 14px 20px;
+}
+
+.kiosk-bag-account {
+  margin-top: 18px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 18px 20px;
+}
+
+.kiosk-bag-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 22px;
+}
+
+.kiosk-bag-account-head .kiosk-chip-out {
+  flex: none;
+}
+
+.kiosk-recent {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kiosk-recent-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.kiosk-recent-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.kiosk-recent-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.kiosk-recent-main strong {
+  font-size: 21px;
+}
+
+.kiosk-recent-main span {
+  font-size: 18px;
+  opacity: 0.75;
+}
+
+.kiosk-recent-btn {
+  flex: none;
+  min-height: 64px;
+  padding: 10px 24px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--stage);
+  color: var(--on-stage);
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.kiosk-reorder-note {
+  margin: 14px 0 0;
+  background: var(--sunken);
+  border-radius: 12px;
+  padding: 13px 16px;
+  font-size: 19px;
+}
+
+.kiosk-bag-empty-note {
+  margin: 14px 0 0;
+  font-size: 20px;
+  opacity: 0.8;
+}
+
+.kiosk-done-points {
+  margin-top: 18px;
+  font-size: clamp(22px, 3.4vw, 30px);
+  font-weight: 800;
+  color: var(--saffron-text);
+}
+
+/* Check-in panel + replace-bag confirm (shared shell) */
+
+.kiosk-panel-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 26px;
+}
+
+.kiosk-panel {
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 22px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: 470px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.kiosk-panel-title {
+  font-size: 32px;
+  font-weight: 800;
+  margin: 0;
+  text-align: center;
+}
+
+.kiosk-panel-text {
+  font-size: 21px;
+  line-height: 1.45;
+  text-align: center;
+  margin: 12px 0 0;
+}
+
+.kiosk-panel .kiosk-error {
+  text-align: center;
+}
+
+.kiosk-panel-notice {
+  background: var(--sunken);
+  border-radius: 12px;
+  padding: 13px 16px;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+  margin: 16px 0 0;
+}
+
+/* PIN dots on the light panel surface (the lock screen's are on dark) */
+.kiosk-pin-dots.in-panel {
+  justify-content: center;
+  margin-top: 22px;
+}
+
+.kiosk-pin-dots.in-panel .kiosk-pin-dot {
+  border-color: var(--ink);
+}
+
+.kiosk-pin-dots.in-panel .kiosk-pin-dot.filled {
+  background: var(--saffron);
+  border-color: var(--saffron);
+}
+
+.kiosk-bag-account-btns {
+  display: flex;
+  gap: 10px;
+  flex: none;
+}
+
+.kiosk-chip-out.ghost {
+  background: transparent;
+  border: 2px solid var(--hairline);
+  color: var(--ink);
+}
+
+.kiosk-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.kiosk-panel-primary {
+  flex: 1 1 180px;
+  min-height: 72px;
+  border-radius: 16px;
+  border: 0;
+  background: var(--stage);
+  color: var(--on-stage);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.kiosk-panel-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kiosk-panel-ghost {
+  flex: 1 1 150px;
+  min-height: 72px;
+  border-radius: 16px;
+  border: 2px solid var(--hairline);
+  background: transparent;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.kiosk-phone-display {
+  display: block;
+  text-align: center;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  margin: 20px 0 6px;
+  min-height: 52px;
+}
+
+.kiosk-phone-display.placeholder {
+  opacity: 0.35;
+}
+
+.kiosk-panel .kiosk-pad {
+  align-self: center;
+}
+
+.kiosk-pad-btn.dark {
+  border-color: var(--hairline);
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.kiosk-pad-btn.dark:active {
+  background: var(--saffron);
+  border-color: var(--saffron);
+  color: var(--stage-dark);
+}
+

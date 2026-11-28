@@ -1,11 +1,19 @@
 // POST /api/kiosk/order
 // Body: { items: [{id, qty, options?: [{group, name}]}], customer_name?,
 //         tip_cents? }
+// Optional header: Authorization: Bearer <kiosk check-in token> when
+// the customer used kiosk check-in (phone number only — the token is
+// issued by /api/kiosk/checkin, see lib/kioskCheckin.ts).
 //
 // Kiosk mode (2026-11-28): a self-order placed on the counter iPad.
-// Pay-at-counter, pickup only — no account, no phone, no points, no
-// delivery, and NOTHING here can dispatch Shipday/DoorDash
-// (fulfillment is hard-coded to 'pickup' server-side).
+// Pay-at-counter, pickup only — no delivery, and NOTHING here can
+// dispatch Shipday/DoorDash (fulfillment is hard-coded to 'pickup'
+// server-side). Guest orders carry no account, no phone and earn no
+// points, exactly as before; a CHECKED-IN order (valid Bearer token)
+// is saved under the customer's account with their verified phone
+// and earns loyalty points through the same earn step markOrderPaid
+// uses. A present-but-invalid token is a 401 — a checked-in order is
+// never silently downgraded to a guest order.
 //
 // The order is built with the exact same trusted pipeline as a web
 // checkout: buildLines() re-prices everything from the server menu
@@ -47,10 +55,14 @@
 //      order up through composeJobs/orderTicketJob (standard
 //      buildTicketText ticket), honoring the printer ON/OFF switch
 //      and the copies setting, exactly like a web order's first print.
-// Deliberately NOT fired: the owner notification email, customer SMS
-// and loyalty points (markOrderPaid's other effects) — a counter
-// kiosk order has no phone/email and no account, and the owner does
-// not need an email for an order placed three feet from the till.
+// Deliberately NOT fired: the owner notification email and customer
+// SMS (markOrderPaid's other effects) — the owner does not need an
+// email for an order placed three feet from the till, and kiosk
+// orders save sms_consent=false. Loyalty points are the one
+// exception: for a checked-in order they ARE awarded after insert,
+// via earnPointsForPaidOrder with the same arguments markOrderPaid
+// passes (the saved row's id, user_id and total_cents) — idempotent
+// on (order_id, 'earn'), so it can never double-award.
 
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals } from "@/lib/pricing";
@@ -63,7 +75,9 @@ import {
 import { getSettings, getUnavailableIds } from "@/lib/admin";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { sendOrderToFreshKds, type FreshKdsOrder } from "@/lib/freshkds";
+import { earnPointsForPaidOrder } from "@/lib/points";
 import { isKioskUnlocked } from "@/lib/kioskLock";
+import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +102,23 @@ export async function POST(req: Request) {
       503
     );
   }
+
+  // Optional check-in: when the browser sends a kiosk check-in token
+  // the order belongs to that customer. No header → guest, unchanged.
+  // A header that does not verify (bad signature or the token's 15
+  // minutes ran out) → 401, never a silent downgrade.
+  let kioskUser: { id: string; phone: string } | null = null;
+  if (req.headers.get("authorization")) {
+    const claims = verifyCheckinRequest(req);
+    if (!claims) {
+      return bad(
+        "Your check-in session expired — please check in again or continue as a guest.",
+        401
+      );
+    }
+    kioskUser = { id: claims.user_id, phone: claims.phone };
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -159,9 +190,9 @@ export async function POST(req: Request) {
 
   const supabase = getServiceClient();
   const baseRow = {
-    user_id: null,
+    user_id: kioskUser?.id ?? null,
     customer_name,
-    customer_phone: null,
+    customer_phone: kioskUser?.phone ?? null,
     items_json: lines,
     subtotal_cents: totals.subtotal_cents,
     discount_cents: 0,
@@ -254,6 +285,23 @@ export async function POST(req: Request) {
     await sendOrderToFreshKds(order as FreshKdsOrder);
   } catch (err) {
     console.error("[kiosk] Fresh KDS send failed:", err);
+  }
+
+  // Loyalty (checked-in orders only): the SAME earn step markOrderPaid
+  // runs for paid web orders — same function, same arguments (the
+  // saved order's id, user_id and total), same best-effort handling:
+  // a failure is logged, never surfaced to the customer, and the
+  // (order_id, 'earn') unique index makes any re-run a no-op.
+  if (kioskUser) {
+    try {
+      await earnPointsForPaidOrder({
+        id: orderId,
+        user_id: kioskUser.id,
+        total_cents: totals.total_cents,
+      });
+    } catch (err) {
+      console.error("[kiosk] loyalty earn failed:", err);
+    }
   }
 
   return NextResponse.json({
