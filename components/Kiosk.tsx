@@ -8,7 +8,9 @@
 // full-screen bag review and a confirmation screen with a giant
 // order number. Everything is a large touch target; nothing here
 // links to /admin, /kitchen or /account, and there is no sign-in,
-// delivery, points or tip UI — pickup + pay at the counter only.
+// delivery or points UI — pickup + pay at the counter only. The bag
+// screen offers an optional tip (preset $ buttons or a custom keypad
+// amount, default: no tip), collected at the counter with the total.
 //
 // Prices shown here are display-only: POST /api/kiosk/order rebuilds
 // and re-prices the order server-side before saving it.
@@ -32,7 +34,7 @@ interface CartLine {
 
 type Screen = "attract" | "order" | "done";
 
-const IDLE_MS = 90_000; // walk-away reset while ordering
+const IDLE_MS = 20_000; // walk-away reset while ordering — 20s, matching Flash Order (owner, 2026-11-28)
 const DONE_MS = 15_000; // confirmation screen lifetime
 const ATTRACT_ROTATE_MS = 5_000;
 
@@ -56,6 +58,9 @@ export default function Kiosk({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [sheetItem, setSheetItem] = useState<MenuItem | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
+  const [tipCents, setTipCents] = useState(0);
+  const [tipIsCustom, setTipIsCustom] = useState(false);
+  const [tipPadOpen, setTipPadOpen] = useState(false);
   const [name, setName] = useState("");
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
@@ -97,12 +102,15 @@ export default function Kiosk({
   const subtotal = cart.reduce((s, l) => s + l.unit_cents * l.qty, 0);
   const serviceFeeCents = computeServiceFeeCents(subtotal, serviceFee);
   const taxCents = taxFor(subtotal);
-  const total = subtotal + serviceFeeCents + taxCents;
+  const total = subtotal + serviceFeeCents + taxCents + tipCents;
 
   const resetAll = () => {
     setCart([]);
     setSheetItem(null);
     setBagOpen(false);
+    setTipCents(0);
+    setTipIsCustom(false);
+    setTipPadOpen(false);
     setName("");
     setPlaceError(null);
     setConfirmed(null);
@@ -193,6 +201,7 @@ export default function Kiosk({
             options: l.options.map((o) => ({ group: o.group, name: o.name })),
           })),
           customer_name: name.trim() || undefined,
+          tip_cents: tipCents,
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -411,6 +420,46 @@ export default function Kiosk({
                   </div>
                 ))}
               </div>
+              <div className="kiosk-tip">
+                <span className="kiosk-tip-label">Add a tip?</span>
+                <div className="kiosk-tip-row">
+                  <button
+                    type="button"
+                    className={`kiosk-tip-btn${tipCents === 0 ? " on" : ""}`}
+                    aria-pressed={tipCents === 0}
+                    onClick={() => {
+                      setTipCents(0);
+                      setTipIsCustom(false);
+                    }}
+                  >
+                    No tip
+                  </button>
+                  {[100, 200, 300, 500].map((amount) => (
+                    <button
+                      key={amount}
+                      type="button"
+                      className={`kiosk-tip-btn${
+                        !tipIsCustom && tipCents === amount ? " on" : ""
+                      }`}
+                      aria-pressed={!tipIsCustom && tipCents === amount}
+                      onClick={() => {
+                        setTipCents(amount);
+                        setTipIsCustom(false);
+                      }}
+                    >
+                      {formatCents(amount)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`kiosk-tip-btn${tipIsCustom ? " on" : ""}`}
+                    aria-pressed={tipIsCustom}
+                    onClick={() => setTipPadOpen(true)}
+                  >
+                    {tipIsCustom ? formatCents(tipCents) : "Custom"}
+                  </button>
+                </div>
+              </div>
               <div className="kiosk-bag-summary">
                 <div>
                   <span>Subtotal</span>
@@ -426,6 +475,12 @@ export default function Kiosk({
                   <span>Tax</span>
                   <span>{formatCents(taxCents)}</span>
                 </div>
+                {tipCents > 0 && (
+                  <div>
+                    <span>Tip</span>
+                    <span>{formatCents(tipCents)}</span>
+                  </div>
+                )}
                 <div className="kiosk-bag-grand">
                   <span>Total</span>
                   <span>{formatCents(total)}</span>
@@ -451,6 +506,17 @@ export default function Kiosk({
               >
                 {placing ? "Sending to the kitchen…" : "Place order →"}
               </button>
+              {tipPadOpen && (
+                <TipPad
+                  initialCents={tipIsCustom ? tipCents : 0}
+                  onCancel={() => setTipPadOpen(false)}
+                  onConfirm={(cents) => {
+                    setTipCents(cents);
+                    setTipIsCustom(true);
+                    setTipPadOpen(false);
+                  }}
+                />
+              )}
             </div>
           )}
         </div>
@@ -620,6 +686,101 @@ function OptionSheet({
             onClick={() => onAdd(chosen, qty)}
           >
             Add · {formatCents(unitTotal * qty)}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Custom tip keypad: a big numeric pad over the bag screen. Digits
+ * are entered as cents, exactly like the lock screen's PIN pad —
+ * typing 2, 5, 0 means $2.50. The amount is clamped to the order
+ * API's $1,000 maximum.
+ */
+function TipPad({
+  initialCents,
+  onCancel,
+  onConfirm,
+}: {
+  initialCents: number;
+  onCancel: () => void;
+  onConfirm: (cents: number) => void;
+}) {
+  const [digits, setDigits] = useState(() =>
+    initialCents > 0 ? String(initialCents) : ""
+  );
+  const cents = Math.min(parseInt(digits || "0", 10) || 0, 100_000);
+
+  const pressDigit = (d: string) => {
+    setDigits((prev) => {
+      const next = (prev + d).replace(/^0+(?=\d)/, "");
+      return next.length > 6 ? prev : next;
+    });
+  };
+
+  const keys: { label: string; act: () => void; fn?: boolean }[] = [
+    ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({
+      label: d,
+      act: () => pressDigit(d),
+    })),
+    {
+      label: "Clear",
+      fn: true,
+      act: () => setDigits(""),
+    },
+    { label: "0", act: () => pressDigit("0") },
+    {
+      label: "⌫",
+      fn: true,
+      act: () => setDigits((p) => p.slice(0, -1)),
+    },
+  ];
+
+  return (
+    <div
+      className="kiosk-tippad-scrim"
+      onClick={onCancel}
+      role="presentation"
+    >
+      <div
+        className="kiosk-tippad"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Custom tip amount"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="kiosk-tippad-label">Custom tip</span>
+        <span className="kiosk-tippad-amount">{formatCents(cents)}</span>
+        <div className="kiosk-tippad-grid">
+          {keys.map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              className={`kiosk-tippad-btn${k.fn ? " fn" : ""}`}
+              onClick={k.act}
+              aria-label={k.fn ? k.label : `Digit ${k.label}`}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+        <div className="kiosk-tippad-actions">
+          <button
+            type="button"
+            className="kiosk-tippad-cancel"
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="kiosk-tippad-confirm"
+            disabled={cents <= 0}
+            onClick={() => onConfirm(cents)}
+          >
+            Add tip
           </button>
         </div>
       </div>

@@ -1,9 +1,10 @@
 // POST /api/kiosk/order
-// Body: { items: [{id, qty, options?: [{group, name}]}], customer_name? }
+// Body: { items: [{id, qty, options?: [{group, name}]}], customer_name?,
+//         tip_cents? }
 //
 // Kiosk mode (2026-11-28): a self-order placed on the counter iPad.
-// Pay-at-counter, pickup only — no account, no phone, no tip, no
-// points, no delivery, and NOTHING here can dispatch Shipday/DoorDash
+// Pay-at-counter, pickup only — no account, no phone, no points, no
+// delivery, and NOTHING here can dispatch Shipday/DoorDash
 // (fulfillment is hard-coded to 'pickup' server-side).
 //
 // The order is built with the exact same trusted pipeline as a web
@@ -11,7 +12,10 @@
 // (browser prices are never trusted), the admin Service Fee is applied
 // via lib/feePricing, and computeTotals() produces the same totals as
 // a pickup order on the site (8% tax on the food subtotal, no delivery
-// fee, no tip).
+// fee). The optional tip is chosen on the bag screen (preset $ buttons
+// or a custom keypad amount), validated below, and stored on the row
+// in tip_cents — the same column web orders use, so the printed
+// ticket and the Fresh KDS payload show it exactly like a web tip.
 //
 // PAYMENT STATE — read this before "fixing" it: payment_status has a
 // database CHECK constraint allowing only 'unpaid' | 'paid' |
@@ -63,8 +67,10 @@ import { isKioskUnlocked } from "@/lib/kioskLock";
 
 export const dynamic = "force-dynamic";
 
-/** Stamped on every kiosk order; prints on the ticket as NOTE:. */
-export const KIOSK_NOTE = "KIOSK ORDER — PAY AT COUNTER";
+/** Stamped on every kiosk order; prints on the ticket as NOTE:.
+ *  (Not exported: Next.js route files may only export handlers and
+ *  route config fields.) */
+const KIOSK_NOTE = "KIOSK ORDER — PAY AT COUNTER";
 
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
@@ -92,6 +98,22 @@ export async function POST(req: Request) {
   // Optional name for the order ("order for Sam"); blank is fine.
   const givenName = String(body.customer_name ?? "").trim().slice(0, 80);
   const customer_name = givenName || "Kiosk";
+
+  // Optional tip from the bag screen. When present it must be a whole
+  // number of cents between $0 and $1,000 — anything else is a bad
+  // request, never a silently-guessed amount.
+  let tip_cents = 0;
+  if (body.tip_cents !== undefined && body.tip_cents !== null) {
+    if (
+      typeof body.tip_cents !== "number" ||
+      !Number.isInteger(body.tip_cents) ||
+      body.tip_cents < 0 ||
+      body.tip_cents > 100_000
+    ) {
+      return bad("Invalid tip amount.");
+    }
+    tip_cents = body.tip_cents;
+  }
 
   // Admin switches: the whole system, or pickup, may be off.
   const settings = await getSettings();
@@ -131,8 +153,9 @@ export async function POST(req: Request) {
     feeSettings.service_fee
   );
 
-  // Pickup totals: no delivery fee, no tip, no discount.
-  const totals = computeTotals(lines, 0, 0, 0, service_fee_cents);
+  // Pickup totals: no delivery fee, no discount; the tip is the one
+  // validated above. computeTotals echoes it back as totals.tip_cents.
+  const totals = computeTotals(lines, 0, tip_cents, 0, service_fee_cents);
 
   const supabase = getServiceClient();
   const baseRow = {
@@ -145,7 +168,7 @@ export async function POST(req: Request) {
     points_redeemed: 0,
     tax_cents: totals.tax_cents,
     delivery_fee_cents: 0,
-    tip_cents: 0,
+    tip_cents: totals.tip_cents,
     total_cents: totals.total_cents,
     fulfillment: "pickup",
     delivery_address: null,
