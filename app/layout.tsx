@@ -1,7 +1,21 @@
 import type { Metadata, Viewport } from "next";
+import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import TopNav from "@/components/TopNav";
+
+// Lovable look port (2026-11-28): Fraunces for storefront display
+// headings, Inter for body/prices. Exposed as CSS variables that
+// app/globals.css references (var(--font-display) / var(--font-body)).
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-display",
+});
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-body",
+});
 
 export const metadata: Metadata = {
   title: "Madinah Market — Halal Kabobs in Aurora, CO",
@@ -15,14 +29,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#e1251b",
+  themeColor: "#B85C38",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
       <body>
         <TopNav />
         {children}
