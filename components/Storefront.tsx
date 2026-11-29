@@ -155,7 +155,7 @@ export default function Storefront({
   const [note, setNote] = useState("");
   const [fee, setFee] = useState<FeeState>({ kind: "idle" });
   const [quoteNonce, setQuoteNonce] = useState(0);
-  const [tipPercent, setTipPercent] = useState(0);
+  const [tipPercent, setTipPercent] = useState(10);
   const [tipCustom, setTipCustom] = useState("");
   const [error, setError] = useState("");
   const [placing, setPlacing] = useState(false);
