@@ -397,6 +397,13 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   padding: 0.875rem 1.75rem;
 }
 .hero-cta.small { padding: 0.5rem 1.1rem; font-size: 0.92rem; }
+/* A button's own text color must beat the generic in-card link color
+   (.panel a, near the top of this file) — equal-or-higher specificity,
+   later in the file. Without this, the Visit page's "Get directions"
+   button rendered terracotta text on its terracotta background and
+   looked like an empty red box. */
+a.hero-cta { color: #fff; }
+a.btn-accent { color: #FFFEFA; }
 
 /* ============================ HOME ============================ */
 
