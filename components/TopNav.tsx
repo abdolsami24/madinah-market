@@ -110,14 +110,15 @@ export default function TopNav() {
       <header className="site-header">
         <div className="header-inner">
           <Link href="/" className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              M
-            </span>
-            <span className="brand-text">
-              <h1>
-                Madinah <span className="gold">Market</span>
-              </h1>
-            </span>
+            <h1 className="brand-h1">
+              <span className="brand-chip">
+                <img
+                  className="brand-logo"
+                  src="/logo.png"
+                  alt="Madinah Bakery & Kabob"
+                />
+              </span>
+            </h1>
           </Link>
           <span className="halal-badge">100% Halal</span>
           <span className="header-spacer" />

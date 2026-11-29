@@ -148,24 +148,24 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   gap: 0.65rem;
   line-height: 1.15;
 }
-/* Lovable port round 2: round terracotta "M" logo mark.
-   Round 3: sized to Lovable's mark (size-9/10 ≈ 40px). */
-.brand-mark {
-  /* Round 4: Lovable's mark is exactly size-9 (36px). */
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--terra);
-  color: #FFFEFA;
+/* Owner's uploaded logo (2026-11-28): the yellow "Madinah Bakery &
+   Kabob" lockup is transparent PNG artwork made for a black ground,
+   so it sits on a small near-black chip to keep its contrast on the
+   cream header. Replaces the round terracotta "M" mark. */
+.brand-h1 { margin: 0; display: flex; align-items: center; }
+.brand-chip {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-family: var(--font-display), "Fraunces", Georgia, serif;
-  font-size: 1.2rem;
-  font-weight: 700;
+  background: #101010;
+  border-radius: 12px;
+  padding: 5px 10px;
+  flex: none;
 }
-.brand-text { display: flex; flex-direction: column; }
+.brand-logo { height: 44px; width: auto; display: block; }
+@media (max-width: 640px) {
+  .brand-logo { height: 36px; }
+  .brand-chip { padding: 4px 8px; border-radius: 10px; }
+}
 .site-header .brand h1 {
   margin: 0;
   font-size: 1.3rem;
