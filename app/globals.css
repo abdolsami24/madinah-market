@@ -557,6 +557,24 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   .wrap { padding: 0 2.5rem 6.5rem; }
 }
 
+/* Round 7 — the MENU page runs at Lovable's container width.
+   Lovable's order section is `mx-auto max-w-7xl px-4 sm:px-6`:
+   a 1280px cap with 16px sides (24px from 640px up). The 1200px
+   wrap with 40px sides left a 1120px content box, whose center
+   column gave ~250px cards and ~98px text bodies — too narrow
+   for the price row no matter how the flex is protected (round 6).
+   At 1280px with 24px sides the content is 1232px, the center
+   column 628px, cards ~306px and text bodies ~170px.
+   Menu page only: the .wrap-wide modifier rides on Storefront's
+   <main> (Storefront renders only on /menu). The checkout sheet
+   inside that main is position:fixed with its own geometry, so
+   it is unaffected; the homepage keeps the 1200px wrap. Below
+   640px the side padding is unchanged. */
+.wrap.wrap-wide { max-width: 1280px; }
+@media (min-width: 640px) {
+  .wrap.wrap-wide { padding: 0 1.5rem 6.5rem; }
+}
+
 .home-section { margin-top: 2.6rem; }
 .section-head {
   display: flex;
@@ -1025,10 +1043,13 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   }
   .menu-layout .card-photo {
     /* Round 6: the photo is a FIXED square in every context —
-       explicit 112x112 + aspect-ratio + flex:none, so it can
-       never stretch with the card's height. */
-    width: 112px;
-    height: 112px;
+       explicit size + aspect-ratio + flex:none, so it can
+       never stretch with the card's height.
+       Round 7: 96x96 at the owner's order ("make pic smaller") —
+       also Lovable's own base photo size (size-24). The 16px
+       freed goes to the text body. */
+    width: 96px;
+    height: 96px;
     aspect-ratio: 1 / 1;
     flex: none;
     align-self: flex-start;

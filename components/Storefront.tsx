@@ -1417,7 +1417,7 @@ export default function Storefront({
         );
       })}
 
-      <main className="wrap">
+      <main className="wrap wrap-wide">
         {successOrder !== null && (
           <div className="success-banner">
             ✅ <strong>Order #{successOrder} received!</strong> Thank you — we are on it.
