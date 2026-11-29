@@ -53,6 +53,22 @@ interface PrinterView {
   enabled?: boolean;
 }
 
+/** Square Terminal / kiosk card-payment view (staff state, no secrets). */
+interface SquareView {
+  token_set: boolean;
+  location_set: boolean;
+  environment: "sandbox" | "production";
+  device_id: string | null;
+  configured: boolean;
+}
+
+interface SquareDeviceRow {
+  id: string;
+  name: string | null;
+  product_type: string | null;
+  status: string | null;
+}
+
 interface AdminState {
   settings: {
     ordering_enabled: boolean;
@@ -90,6 +106,8 @@ interface AdminState {
   printer?: PrinterView;
   /** Fresh KDS ON/OFF switch (absent in older payloads = ON). */
   freshkds_enabled?: boolean;
+  /** Square Terminal view (staff state, no secrets). */
+  square?: SquareView;
   menu: { categories: string[]; items: MenuItem[] };
 }
 
@@ -328,6 +346,10 @@ export default function AdminPanel() {
   const [state, setState] = useState<AdminState | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // Square Terminal card (Operations): the pairing code Square just
+  // issued (shown big until used) and the last device list pulled.
+  const [squarePairCode, setSquarePairCode] = useState<string | null>(null);
+  const [squareDevices, setSquareDevices] = useState<SquareDeviceRow[]>([]);
   const [section, setSection] = useState<Section>("Overview");
 
   // Panel section data (loaded lazily per section).
@@ -608,6 +630,34 @@ export default function AdminPanel() {
     }
     setBusy(false);
     await loadOrders();
+  }
+
+  /**
+   * POST to /api/admin/square/* (Square Terminal card). Returns the
+   * parsed body so the card can show the pairing code / device list;
+   * refreshes the admin state afterwards (the saved device id is
+   * part of it).
+   */
+  async function squareAct(path: string, okText: string) {
+    if (!session?.access_token) return null;
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed");
+      setMsg(okText);
+      await loadState(session.access_token);
+      return data as Record<string, unknown>;
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Something went wrong.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function uploadPhoto(itemId: string, file: File, okText = "Photo updated.") {
@@ -1902,6 +1952,7 @@ export default function AdminPanel() {
       </div>
     );
     const printer = state.printer;
+    const square = state.square;
     const heroPhotoCustom = state.photos[HERO_PHOTO_ID];
     const heroVideo = state.photos[HERO_VIDEO_ID];
     const heroFallbackDish = state.menu.items.find((i) => i.id === "sultani-kabob");
@@ -2496,6 +2547,113 @@ export default function AdminPanel() {
               </p>
             </>
           )}
+        </section>
+        <section className="ops-card">
+          <h3>Square Terminal</h3>
+          <div className="cart-line">
+            <span>
+              Kiosk card payments:{" "}
+              <strong>{square?.configured ? "ON — card only" : "Not set up"}</strong>
+            </span>
+          </div>
+          <div className="cart-line">
+            <span>
+              Access token (in Vercel):{" "}
+              <strong>{square?.token_set ? "Set ✓" : "Missing"}</strong>
+            </span>
+          </div>
+          <div className="cart-line">
+            <span>
+              Location (in Vercel):{" "}
+              <strong>{square?.location_set ? "Set ✓" : "Missing"}</strong>
+            </span>
+          </div>
+          <div className="cart-line">
+            <span>
+              Environment:{" "}
+              <strong>{square?.environment ?? "sandbox"}</strong>
+            </span>
+          </div>
+          <div className="cart-line">
+            <span>
+              Paired Terminal:{" "}
+              <strong>{square?.device_id ?? "Not paired"}</strong>
+            </span>
+          </div>
+          {squarePairCode ? (
+            <div className="ops-field">
+              <p>
+                Pairing code — on the Terminal:{" "}
+                <strong>Settings → Device code</strong> → enter this code:
+              </p>
+              <p style={{ fontSize: 40, fontWeight: 800, letterSpacing: 4 }}>
+                {squarePairCode}
+              </p>
+              <p className="ops-muted">
+                Then tap “Refresh devices” below — the Terminal appears and
+                its id is saved here.
+              </p>
+            </div>
+          ) : null}
+          <div
+            style={{
+              display: "flex",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              margin: "0.6rem 0",
+            }}
+          >
+            <button
+              type="button"
+              className="ops-btn"
+              disabled={busy}
+              onClick={async () => {
+                const data = await squareAct(
+                  "/api/admin/square/pair",
+                  "Pairing code created — enter it on the Terminal."
+                );
+                if (data && typeof data.code === "string") {
+                  setSquarePairCode(data.code);
+                }
+              }}
+            >
+              Create pairing code
+            </button>
+            <button
+              type="button"
+              className="ops-btn"
+              disabled={busy}
+              onClick={async () => {
+                const data = await squareAct(
+                  "/api/admin/square/devices",
+                  "Square devices refreshed."
+                );
+                if (data && Array.isArray(data.devices)) {
+                  setSquareDevices(data.devices as SquareDeviceRow[]);
+                }
+              }}
+            >
+              Refresh devices
+            </button>
+          </div>
+          {squareDevices.length > 0 ? (
+            <div className="ops-field">
+              {squareDevices.map((d) => (
+                <p key={d.id} className="ops-muted">
+                  {d.name ?? "Square device"} — {d.product_type ?? "?"} —{" "}
+                  {d.status ?? "?"} — {d.id}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          <p className="ops-muted">
+            Once a Terminal is paired, the kiosk takes <strong>card payment
+            only</strong> — the customer pays on the Terminal and the order
+            reaches the kitchen only after the payment goes through. Until
+            then the kiosk keeps its pay-at-the-counter flow. The access
+            token and location id are added in Vercel (SQUARE_ACCESS_TOKEN,
+            SQUARE_LOCATION_ID) — never here.
+          </p>
         </section>
         <section className="ops-card">
           <h3>Fresh KDS screen</h3>

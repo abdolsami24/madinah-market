@@ -888,6 +888,35 @@
   }
 }
 
+/* ---- Card payment waiting / problem (Square Terminal) --------------------- */
+/* Both reuse the .kiosk-done stage; only the extras live here. */
+
+.kiosk-pay-total {
+  font-size: clamp(72px, 14vw, 110px);
+  font-weight: 800;
+  line-height: 1.1;
+  color: #fff;
+  margin: 6px 0 0;
+}
+
+.kiosk-pay-count {
+  margin-top: 22px;
+  font-size: 22px;
+  color: var(--on-stage-dim);
+}
+
+.kiosk-pay-cancel {
+  background: transparent;
+  color: var(--on-stage);
+  border: 3px solid var(--on-stage-dim);
+}
+
+.kiosk-payerror-icon {
+  border-color: #e0654f;
+  color: #e0654f;
+  font-size: 72px;
+}
+
 /* ---- Narrow screens (phones / small tablets): rail goes on top -------- */
 
 @media (max-width: 700px) {

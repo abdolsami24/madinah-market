@@ -1,0 +1,72 @@
+// POST /api/kiosk/pay-cancel { order_id } — the waiting screen's
+// Cancel button (and its 120-second timeout) end a Square Terminal
+// payment that never completed (2026-11-28). Device-lock gated like
+// every kiosk route.
+//
+// Cancels the Terminal checkout at Square (best-effort — the device
+// may already have dropped it at its own deadline) and clears the
+// order so it never reaches the kitchen, printer or KDS. Only ever
+// touches still-unpaid orders: a payment that already finalized is
+// left exactly as it is. The customer's bag is untouched — cancel
+// returns them to it with every item still in place.
+
+import { NextResponse } from "next/server";
+import { supabaseConfigured } from "@/lib/supabase/server";
+import { isKioskUnlocked } from "@/lib/kioskLock";
+import {
+  cancelTerminalCheckout,
+  clearSquareOrder,
+  getSquareOrder,
+  squareEnvConfigured,
+} from "@/lib/square";
+
+export const dynamic = "force-dynamic";
+
+function bad(message: string, status = 400) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+export async function POST(req: Request) {
+  if (!isKioskUnlocked(req)) {
+    return bad("This kiosk is locked. Please ask at the counter.", 403);
+  }
+  if (!supabaseConfigured()) {
+    return bad("Ordering is not configured yet (database).", 503);
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return bad("Invalid request body");
+  }
+  const orderId = Math.floor(Number(body.order_id));
+  if (!orderId) return bad("order_id is required");
+
+  let order;
+  try {
+    order = await getSquareOrder(orderId);
+  } catch (err) {
+    console.error("[kiosk] pay-cancel read failed:", err);
+    return bad("Could not cancel the payment.", 500);
+  }
+  if (!order) return bad("Order not found.", 404);
+
+  // A finalized order is never cancelled from the kiosk.
+  if (order.payment_status !== "unpaid") {
+    return NextResponse.json({ ok: true, already_paid: true });
+  }
+  if (order.square_checkout_id && squareEnvConfigured()) {
+    try {
+      await cancelTerminalCheckout(order.square_checkout_id);
+    } catch (err) {
+      // Already completed/cancelled at Square, or unreachable — the
+      // order is cleared below either way. If the payment somehow
+      // completed in the same moment, Square's COMPLETED webhook
+      // still finalizes it: finalizeSquareOrder restores a cleared
+      // order whose money actually arrived.
+      console.warn("[kiosk] Square cancel failed:", err);
+    }
+  }
+  await clearSquareOrder(orderId);
+  return NextResponse.json({ ok: true });
+}

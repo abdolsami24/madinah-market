@@ -63,6 +63,25 @@
 // via earnPointsForPaidOrder with the same arguments markOrderPaid
 // passes (the saved row's id, user_id and total_cents) — idempotent
 // on (order_id, 'earn'), so it can never double-award.
+//
+// SQUARE CARD PATH (2026-11-28): when Square is fully configured
+// (lib/square — access token + location + a paired Terminal), the
+// kiosk is CARD ONLY and this route takes a different road after
+// pricing: the order is saved as 'unpaid' + kitchen_status 'new' —
+// web checkout's exact pre-payment state, which the printer bridge
+// never prints (it only takes paid / test_paid), the kitchen board
+// never chimes for or works (its in-progress flow is paid-only), and
+// the feed shows only as a passive UNPAID card, like an unfinished
+// web checkout — then a Square Terminal Checkout is created for the
+// total and the route answers pay_status 'awaiting'. NOTHING fires
+// at insert on this path: no Fresh KDS, no points. The order
+// becomes real only when Square reports COMPLETED and
+// finalizeSquareOrder runs markOrderPaid — via the webhook, or the
+// kiosk's own polling of /api/kiosk/pay-status. If the checkout
+// cannot even be created, the just-saved order is cleared so it
+// never surfaces and the customer is told to order at the counter.
+// Until Square is configured, NONE of this exists and the
+// pay-at-counter flow above runs byte-for-byte as before.
 
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals } from "@/lib/pricing";
@@ -78,6 +97,12 @@ import { sendOrderToFreshKds, type FreshKdsOrder } from "@/lib/freshkds";
 import { earnPointsForPaidOrder } from "@/lib/points";
 import { isKioskUnlocked } from "@/lib/kioskLock";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
+import {
+  clearSquareOrder,
+  createTerminalCheckout,
+  getSquareRuntime,
+  type SquareCheckout,
+} from "@/lib/square";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +110,11 @@ export const dynamic = "force-dynamic";
  *  (Not exported: Next.js route files may only export handlers and
  *  route config fields.) */
 const KIOSK_NOTE = "KIOSK ORDER — PAY AT COUNTER";
+
+/** Note for card-path orders: the money is collected by Square on
+ *  the Terminal before the kitchen ever sees the order, so there is
+ *  nothing to collect at the counter. */
+const KIOSK_CARD_NOTE = "KIOSK ORDER";
 
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
@@ -189,7 +219,70 @@ export async function POST(req: Request) {
   const totals = computeTotals(lines, 0, tip_cents, 0, service_fee_cents);
 
   const supabase = getServiceClient();
-  const baseRow = {
+
+  // The staged column-fallback insert, shared by both payment paths:
+  // try the full row, then drop columns whose migration has not run
+  // yet (sms_consent → note → the Stage-3 / service-fee / Square
+  // extras), and finally save the core row alone — an order must
+  // never fail to save because an optional column is missing, and
+  // the totals are identical at every stage.
+  const dropKeys = (
+    row: Record<string, unknown>,
+    keys: string[]
+  ): Record<string, unknown> => {
+    const out = { ...row };
+    for (const k of keys) delete out[k];
+    return out;
+  };
+  const insertOrder = async (
+    core: Record<string, unknown>,
+    extras: Record<string, unknown>
+  ) => {
+    const full = { ...core, ...extras };
+    let { data: order, error } = await supabase
+      .from("orders")
+      .insert(full)
+      .select("*")
+      .single();
+    if (error && /sms_consent/i.test(error.message)) {
+      // supabase/sms-consent-schema.sql not run yet — save without it.
+      console.warn("[kiosk] sms_consent column missing — inserting without it.");
+      ({ data: order, error } = await supabase
+        .from("orders")
+        .insert(dropKeys(full, ["sms_consent"]))
+        .select("*")
+        .single());
+    }
+    if (error && /note/i.test(error.message)) {
+      // supabase/order-note-schema.sql not run yet — save without the
+      // note (the order itself must never fail because of it).
+      console.warn("[kiosk] Note column missing — inserting without it.");
+      ({ data: order, error } = await supabase
+        .from("orders")
+        .insert(dropKeys(full, ["sms_consent", "note"]))
+        .select("*")
+        .single());
+    }
+    if (
+      error &&
+      /(delivery_|service_fee|free_delivery|car_description|square_)/i.test(
+        error.message
+      )
+    ) {
+      // Stage 3 / service-fee / Square columns not migrated yet — the
+      // core row (all original columns) still saves with identical
+      // totals.
+      console.warn("[kiosk] Optional columns missing — inserting the base row.");
+      ({ data: order, error } = await supabase
+        .from("orders")
+        .insert(core)
+        .select("*")
+        .single());
+    }
+    return { order, error };
+  };
+
+  const coreFields = {
     user_id: kioskUser?.id ?? null,
     customer_name,
     customer_phone: kioskUser?.phone ?? null,
@@ -204,73 +297,95 @@ export async function POST(req: Request) {
     fulfillment: "pickup",
     delivery_address: null,
     scheduled_for: null,
+  };
+  const stageExtras = {
+    delivery_quote_id: null,
+    delivery_markup_cents: 0,
+    delivery_provider: null,
+    service_fee_cents: totals.service_fee_cents,
+    free_delivery: false,
+    car_description: null,
+    sms_consent: false,
+  };
+
+  // ---- Square card path (only when fully configured) ----------------
+  const square = await getSquareRuntime();
+  if (square.configured && square.deviceId) {
+    const { order, error } = await insertOrder(
+      {
+        ...coreFields,
+        // Web checkout's pre-payment state — see the header comment.
+        payment_status: "unpaid",
+        kitchen_status: "new",
+      },
+      {
+        ...stageExtras,
+        note: KIOSK_CARD_NOTE,
+        square_checkout_id: null,
+        square_payment_id: null,
+      }
+    );
+    if (error || !order) {
+      console.error("[kiosk] card-path insert failed:", error);
+      return bad("Could not place the order. Please ask at the counter.", 500);
+    }
+    const orderId = order.id as number;
+    let checkout: SquareCheckout;
+    try {
+      checkout = await createTerminalCheckout({
+        orderId,
+        totalCents: totals.total_cents,
+        tipCents: totals.tip_cents,
+        deviceId: square.deviceId,
+      });
+    } catch (err) {
+      // The Terminal could not be handed the payment at all — park
+      // the order so it never surfaces, and send the customer to the
+      // counter (staff take the order on Square POS, as today).
+      console.error("[kiosk] Square checkout create failed:", err);
+      await clearSquareOrder(orderId);
+      return NextResponse.json(
+        {
+          error:
+            "Card payment isn't working right now — please order at the counter.",
+          pay_failed: true,
+        },
+        { status: 502 }
+      );
+    }
+    // Link the checkout to the order (best-effort: before
+    // square-schema.sql runs, the webhook and polling fall back to
+    // the checkout's reference_id, which is this order's id).
+    try {
+      await supabase
+        .from("orders")
+        .update({ square_checkout_id: checkout.id })
+        .eq("id", orderId);
+    } catch (err) {
+      console.warn("[kiosk] square_checkout_id not stored:", err);
+    }
+    return NextResponse.json({
+      ok: true,
+      order_id: orderId,
+      total_cents: totals.total_cents,
+      pay_status: "awaiting",
+      checkout_id: checkout.id,
+    });
+  }
+
+  // ---- Pay-at-counter path (unchanged) ------------------------------
+  const baseRow = {
+    ...coreFields,
     // See the header comment: 'test_paid' is the only no-real-payment
     // state the kitchen feed, the printer bridge and Fresh KDS all
     // accept; the note carries the human-readable truth.
     payment_status: "test_paid",
     kitchen_status: "accepted",
   };
-  let { data: order, error } = await supabase
-    .from("orders")
-    .insert({
-      ...baseRow,
-      delivery_quote_id: null,
-      delivery_markup_cents: 0,
-      delivery_provider: null,
-      service_fee_cents: totals.service_fee_cents,
-      free_delivery: false,
-      car_description: null,
-      note: KIOSK_NOTE,
-      sms_consent: false,
-    })
-    .select("*")
-    .single();
-  if (error && /sms_consent/i.test(error.message)) {
-    // supabase/sms-consent-schema.sql not run yet — save without it.
-    console.warn("[kiosk] sms_consent column missing — inserting without it.");
-    ({ data: order, error } = await supabase
-      .from("orders")
-      .insert({
-        ...baseRow,
-        delivery_quote_id: null,
-        delivery_markup_cents: 0,
-        delivery_provider: null,
-        service_fee_cents: totals.service_fee_cents,
-        free_delivery: false,
-        car_description: null,
-        note: KIOSK_NOTE,
-      })
-      .select("*")
-      .single());
-  }
-  if (error && /note/i.test(error.message)) {
-    // supabase/order-note-schema.sql not run yet — save without the
-    // note (the order itself must never fail because of it).
-    console.warn("[kiosk] Note column missing — inserting without it.");
-    ({ data: order, error } = await supabase
-      .from("orders")
-      .insert({
-        ...baseRow,
-        delivery_quote_id: null,
-        delivery_markup_cents: 0,
-        delivery_provider: null,
-        service_fee_cents: totals.service_fee_cents,
-        free_delivery: false,
-        car_description: null,
-      })
-      .select("*")
-      .single());
-  }
-  if (error && /(delivery_|service_fee|free_delivery|car_description)/i.test(error.message)) {
-    // Stage 3 / service-fee columns not migrated yet — the base row
-    // (all core columns) still saves with identical totals.
-    console.warn("[kiosk] Optional columns missing — inserting the base row.");
-    ({ data: order, error } = await supabase
-      .from("orders")
-      .insert(baseRow)
-      .select("*")
-      .single());
-  }
+  const { order, error } = await insertOrder(baseRow, {
+    ...stageExtras,
+    note: KIOSK_NOTE,
+  });
   if (error || !order) {
     console.error("[kiosk] insert failed:", error);
     return bad("Could not place the order. Please ask at the counter.", 500);

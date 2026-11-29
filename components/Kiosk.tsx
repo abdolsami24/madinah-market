@@ -51,7 +51,7 @@ interface CartLine {
   qty: number;
 }
 
-type Screen = "attract" | "order" | "done";
+type Screen = "attract" | "order" | "done" | "paying" | "payerror";
 
 /** A checked-in customer, as /api/kiosk/me reports them. */
 interface CheckInUser {
@@ -77,6 +77,9 @@ interface RecentOrder {
 const IDLE_MS = 20_000; // walk-away reset while ordering — 20s, matching Flash Order (owner, 2026-11-28)
 const DONE_MS = 15_000; // confirmation screen lifetime
 const ATTRACT_ROTATE_MS = 5_000;
+const PAY_WAIT_MS = 120_000; // card-payment waiting screen lifetime (matches the Terminal checkout deadline)
+const PAY_POLL_MS = 2_500; // pay-status poll interval while waiting
+const PAY_ERROR_MS = 9_000; // payment-problem screen lifetime before reset
 
 export default function Kiosk({
   menu,
@@ -85,6 +88,7 @@ export default function Kiosk({
   attractPhotos,
   unavailableIds,
   serviceFee,
+  squareConfigured = false,
 }: {
   menu: MenuItem[];
   categories: string[];
@@ -92,6 +96,10 @@ export default function Kiosk({
   attractPhotos: string[];
   unavailableIds: string[];
   serviceFee: ServiceFeeConfig;
+  /** True once Square is fully configured (token + location +
+   *  paired Terminal): the kiosk is then CARD ONLY — the bag button
+   *  says "Pay by card" and no pay-at-counter wording appears. */
+  squareConfigured?: boolean;
 }) {
   const [screen, setScreen] = useState<Screen>("attract");
   const [category, setCategory] = useState<string>(categories[0] ?? "");
@@ -104,9 +112,20 @@ export default function Kiosk({
   const [name, setName] = useState("");
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState<{ id: number; total: number } | null>(
+  const [confirmed, setConfirmed] = useState<{
+    id: number;
+    total: number;
+    /** True when the order was paid by card on the Terminal (the
+     *  confirmation then says Paid, not pay-at-the-counter). */
+    paid?: boolean;
+  } | null>(null);
+  // Square card payment in flight: the order exists server-side as
+  // unpaid and the Terminal is waiting for the customer's card.
+  const [paying, setPaying] = useState<{ id: number; total: number } | null>(
     null
   );
+  const [paySecondsLeft, setPaySecondsLeft] = useState(0);
+  const [payError, setPayError] = useState<string | null>(null);
   const [attractIdx, setAttractIdx] = useState(0);
   const [lockState, setLockState] = useState<"checking" | "locked" | "unlocked">(
     "checking"
@@ -204,6 +223,8 @@ export default function Kiosk({
     setName("");
     setPlaceError(null);
     setConfirmed(null);
+    setPaying(null);
+    setPayError(null);
     setCategory(categories[0] ?? "");
     setScreen("attract");
     // Privacy: a checked-in customer is signed out on EVERY reset —
@@ -240,6 +261,99 @@ export default function Kiosk({
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
+
+  // Payment-problem screen auto-reset.
+  useEffect(() => {
+    if (screen !== "payerror") return;
+    const t = setTimeout(resetAll, PAY_ERROR_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
+
+  /** Ends a Terminal payment from the kiosk side (Cancel button or
+   *  the waiting countdown running out): tells the server to cancel
+   *  the checkout and clear the order. Best-effort — the server also
+   *  clears on its own when Square reports the checkout dead. */
+  const cancelPayment = async (orderId: number) => {
+    try {
+      await fetch("/api/kiosk/pay-cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order_id: orderId }),
+      });
+    } catch {
+      // Nothing to do — the order stays unpaid and invisible either
+      // way, and Square's own checkout deadline closes it out.
+    }
+  };
+
+  // Card-payment waiting: poll the payment status and run the
+  // 120-second countdown. Paid → the normal confirmation screen.
+  // Cancelled at the Terminal → the problem screen. Countdown over →
+  // cancel at Square, then the problem screen (order at the counter).
+  useEffect(() => {
+    if (screen !== "paying" || !paying) return;
+    let alive = true;
+    const startedAt = Date.now();
+    setPaySecondsLeft(Math.ceil(PAY_WAIT_MS / 1000));
+
+    const tick = setInterval(() => {
+      const left = Math.max(
+        0,
+        Math.ceil((PAY_WAIT_MS - (Date.now() - startedAt)) / 1000)
+      );
+      if (alive) setPaySecondsLeft(left);
+      if (left <= 0) {
+        clearInterval(tick);
+        clearInterval(poll);
+        void cancelPayment(paying.id).then(() => {
+          if (!alive) return;
+          setPaying(null);
+          setPayError(
+            "That took too long — please order at the counter."
+          );
+          setScreen("payerror");
+        });
+      }
+    }, 500);
+
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetch(
+          `/api/kiosk/pay-status?order=${paying.id}`
+        );
+        const d = (await res.json().catch(() => null)) as {
+          pay_status?: string;
+        } | null;
+        if (!alive || !d) return;
+        if (d.pay_status === "paid") {
+          clearInterval(tick);
+          clearInterval(poll);
+          setConfirmed({ id: paying.id, total: paying.total, paid: true });
+          setPaying(null);
+          setScreen("done");
+        } else if (d.pay_status === "cancelled") {
+          clearInterval(tick);
+          clearInterval(poll);
+          setPaying(null);
+          setPayError(
+            "The card payment was cancelled — please order at the counter."
+          );
+          setScreen("payerror");
+        }
+      } catch {
+        // A failed poll says nothing about the payment — keep
+        // waiting for the next one (or the countdown).
+      }
+    }, PAY_POLL_MS);
+
+    return () => {
+      alive = false;
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, paying]);
 
   const bumpActivity = () => {
     lastActivityRef.current = Date.now();
@@ -364,7 +478,20 @@ export default function Kiosk({
         order_id?: number;
         total_cents?: number;
         error?: string;
+        pay_status?: string;
+        pay_failed?: boolean;
       } | null;
+      if (data?.pay_failed) {
+        // Square could not even start the payment (Terminal
+        // unreachable) — the order was parked server-side and never
+        // reached the kitchen. Problem screen, then auto-reset.
+        setPayError(
+          data.error ||
+            "Card payment isn't working right now — please order at the counter."
+        );
+        setScreen("payerror");
+        return;
+      }
       if (res.status === 401) {
         // The check-in session died between check-in and ordering.
         // The order was NOT placed — drop the stale session and say
@@ -378,6 +505,14 @@ export default function Kiosk({
         throw new Error(
           data?.error || "Something went wrong — please ask at the counter."
         );
+      }
+      if (data.pay_status === "awaiting") {
+        // Card path: the order is saved unpaid and the Terminal is
+        // waiting for the customer's card. The waiting screen polls
+        // until Square reports the payment (or the countdown ends).
+        setPaying({ id: data.order_id, total: data.total_cents ?? total });
+        setScreen("paying");
+        return;
       }
       setConfirmed({ id: data.order_id, total: data.total_cents ?? total });
       setScreen("done");
@@ -801,7 +936,11 @@ export default function Kiosk({
                   <span>Total</span>
                   <span>{formatCents(total)}</span>
                 </div>
-                <p className="kiosk-bag-note">Pay at the counter — cash or card.</p>
+                <p className="kiosk-bag-note">
+                  {squareConfigured
+                    ? "Pay by card on the terminal."
+                    : "Pay at the counter — cash or card."}
+                </p>
               </div>
               <label className="kiosk-name">
                 <span>Name for the order (optional)</span>
@@ -820,7 +959,13 @@ export default function Kiosk({
                 disabled={placing || cart.length === 0}
                 onClick={placeOrder}
               >
-                {placing ? "Sending to the kitchen…" : "Place order →"}
+                {placing
+                  ? squareConfigured
+                    ? "Starting card payment…"
+                    : "Sending to the kitchen…"
+                  : squareConfigured
+                    ? "Pay by card →"
+                    : "Place order →"}
               </button>
               {tipPadOpen && (
                 <TipPad
@@ -878,12 +1023,20 @@ export default function Kiosk({
           </span>
           <p className="kiosk-done-label">Your order number</p>
           <p className="kiosk-done-number">{confirmed.id}</p>
-          <p className="kiosk-done-text">
-            We&apos;re making it now.
-            <br />
-            Please pay <strong>{formatCents(confirmed.total)}</strong> at the
-            counter and listen for your number.
-          </p>
+          {confirmed.paid ? (
+            <p className="kiosk-done-text">
+              Paid — thank you!
+              <br />
+              We&apos;re making it now. Listen for your number.
+            </p>
+          ) : (
+            <p className="kiosk-done-text">
+              We&apos;re making it now.
+              <br />
+              Please pay <strong>{formatCents(confirmed.total)}</strong> at the
+              counter and listen for your number.
+            </p>
+          )}
           {checkIn && Math.floor(confirmed.total / 100) > 0 && (
             <p className="kiosk-done-points">
               ⭐ {checkIn.name}, you earned{" "}
@@ -894,6 +1047,53 @@ export default function Kiosk({
             Done
           </button>
           <span className="kiosk-done-bar" aria-hidden="true" />
+        </div>
+      )}
+
+      {lockState === "unlocked" && screen === "paying" && paying && (
+        <div className="kiosk-done kiosk-paying">
+          <span className="kiosk-done-check" aria-hidden="true">
+            💳
+          </span>
+          <p className="kiosk-done-label">Order #{paying.id}</p>
+          <p className="kiosk-pay-total">{formatCents(paying.total)}</p>
+          <p className="kiosk-done-text">
+            Please tap or insert your card
+            <br />
+            on the card terminal.
+          </p>
+          <p className="kiosk-pay-count" aria-live="polite">
+            {paySecondsLeft} seconds left
+          </p>
+          <button
+            type="button"
+            className="kiosk-done-btn kiosk-pay-cancel"
+            onClick={async () => {
+              const orderId = paying.id;
+              setPaying(null);
+              await cancelPayment(orderId);
+              // Back to the bag — every item is still in it.
+              setBagOpen(true);
+              setScreen("order");
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {lockState === "unlocked" && screen === "payerror" && (
+        <div className="kiosk-done kiosk-payerror">
+          <span className="kiosk-done-check kiosk-payerror-icon" aria-hidden="true">
+            !
+          </span>
+          <p className="kiosk-done-text">
+            {payError ??
+              "Something went wrong — please order at the counter."}
+          </p>
+          <button type="button" className="kiosk-done-btn" onClick={resetAll}>
+            Start over
+          </button>
         </div>
       )}
     </div>

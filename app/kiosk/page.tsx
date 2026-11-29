@@ -3,6 +3,7 @@ import Kiosk from "@/components/Kiosk";
 import { getDbMenu } from "@/lib/menuDb";
 import { getDishPhotos, getUnavailableIds, HERO_PHOTO_ID } from "@/lib/admin";
 import { getFeeSettings } from "@/lib/fees";
+import { isSquareConfigured } from "@/lib/square";
 import "./kiosk.css";
 
 // Kiosk mode (2026-11-28) — the counter self-order panel for the iPad
@@ -31,12 +32,17 @@ const ATTRACT_IDS = [
 ];
 
 export default async function KioskPage() {
-  const [menu, photos, unavailableIds, fees] = await Promise.all([
-    getDbMenu(),
-    getDishPhotos(),
-    getUnavailableIds(),
-    getFeeSettings(),
-  ]);
+  const [menu, photos, unavailableIds, fees, squareConfigured] =
+    await Promise.all([
+      getDbMenu(),
+      getDishPhotos(),
+      getUnavailableIds(),
+      getFeeSettings(),
+      // Card-only mode label: true once Square is fully configured
+      // (token + location + paired Terminal). Fail-soft false — the
+      // order route makes the same check when the order is placed.
+      isSquareConfigured(),
+    ]);
   const byId = Object.fromEntries(menu.items.map((m) => [m.id, m]));
   const photoOf = (id: string) => {
     const item = byId[id];
@@ -62,6 +68,7 @@ export default async function KioskPage() {
       attractPhotos={attractPhotos}
       unavailableIds={[...unavailableIds]}
       serviceFee={fees.service_fee}
+      squareConfigured={squareConfigured}
     />
   );
 }

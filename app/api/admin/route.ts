@@ -54,6 +54,7 @@ import {
   setPrinterEnabled,
 } from "@/lib/printer";
 import { getFreshKdsEnabled, setFreshKdsEnabled } from "@/lib/freshkds";
+import { getSquareAdminView } from "@/lib/square";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,7 @@ async function staffState() {
     fees,
     printer,
     freshkdsEnabled,
+    square,
   ] = await Promise.all([
     getSettings(),
     getUnavailableIds(),
@@ -80,6 +82,7 @@ async function staffState() {
     getFeeSettings(),
     getPrinterAdminView(),
     getFreshKdsEnabled(),
+    getSquareAdminView(),
   ]);
   return {
     settings,
@@ -116,6 +119,9 @@ async function staffState() {
     printer,
     // Fresh KDS ON/OFF switch (staff view only, same reasoning).
     freshkds_enabled: freshkdsEnabled,
+    // Square Terminal (kiosk card payments) — staff view only; the
+    // view carries no secrets (token presence, never the token).
+    square,
     menu: { categories: menu.categories, items: menu.items },
   };
 }
