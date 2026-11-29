@@ -670,15 +670,17 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .cat-pill {
   display: inline-flex;
   align-items: center;
-  height: 40px;
-  padding: 0 1.1rem;
+  /* Round 9: Lovable's category chips are px-4 py-1.5 text-sm
+     (~32px tall); ours were 40px. Compacted toward that scale. */
+  height: 36px;
+  padding: 0 1rem;
   background: var(--surface);
   border: 1px solid var(--line-warm);
   border-radius: 999px;
   color: var(--ink);
   text-decoration: none;
   font-weight: 500;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
 }
 .cat-pill:hover { border-color: var(--terra); }
 
@@ -1408,6 +1410,17 @@ body:has(.checkout-sheet) .success-banner { display: none !important; }
   flex-direction: column;
   padding: 0.8rem 1.1rem 0;
 }
+/* Round 9: Lovable's checkout is a compact dialog (sm:max-w-md =
+   448px, p-7). Our full-screen sheet kept the 880px inner for every
+   step, so the Details form and Review sprawled edge to edge. The
+   Bag step keeps its approved wide two-column layout
+   (.sheet-inner--wide, 1080px); the form steps now cap at 560px —
+   Lovable's form scale, widened only enough for the fulfillment
+   toggle, time-window rows and the payment element. The fit
+   pattern already matches: fixed sheet height, .checkout-scroll
+   scrolls the form area only, the step action bar is a pinned
+   sibling below it. */
+.sheet-inner:not(.sheet-inner--wide) { max-width: 560px; }
 .checkout-scroll {
   flex: 1;
   min-height: 0;
@@ -1851,20 +1864,30 @@ a.footer-line:hover { color: var(--terra); }
 .popup-card {
   background: var(--surface);
   width: 100%;
-  max-width: 560px;
-  max-height: 92vh;
-  overflow-y: auto;
+  /* Round 9: Lovable's dialog is sm:max-w-lg (512px); ours was 560px
+     with a full-bleed 16/10 photo (350px tall at that width) and the
+     WHOLE card scrolling, so the Add bar fell off-screen. The card
+     is now a viewport-capped flex column — photo + title fixed,
+     options scroll inside, footer pinned — compacted so a typical
+     dish (one group, up to ~6 option rows, plus the note field)
+     fits an 800px viewport with no scrolling anywhere. */
+  max-width: 512px;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-radius: 24px 24px 0 0;
   position: relative;
 }
 @media (min-width: 720px) {
   .popup-overlay { align-items: center; padding: 1rem; }
-  .popup-card { border-radius: 24px; }
+  .popup-card { border-radius: 24px; max-height: calc(100dvh - 2rem); }
 }
 .popup-close {
   position: absolute;
-  top: 0.6rem;
-  right: 0.6rem;
+  /* Round 9: sits over the inset photo's top-right corner. */
+  top: 1.25rem;
+  right: 1.25rem;
   z-index: 2;
   background: rgba(8, 15, 26, 0.55);
   color: #fff;
@@ -1875,16 +1898,38 @@ a.footer-line:hover { color: var(--terra); }
   font-size: 1rem;
 }
 .popup-photo {
-  width: 100%;
-  /* Round 3: Lovable's dialog photo is aspect-[16/10]. */
-  aspect-ratio: 16 / 10;
-  height: auto;
+  /* Round 9: a rounded inset at a fixed moderate height — was a
+     full-bleed 16/10 banner (350px tall at the old 560px width). */
+  width: calc(100% - 1.5rem);
+  margin: 0.75rem 0.75rem 0;
+  height: 168px;
+  border-radius: 20px;
   object-fit: cover;
   display: block;
   background: var(--tan);
+  flex: none;
 }
-.popup-body { padding: 1.5rem; }
-.popup-body h3 { margin: 0 0 0.2rem; font-size: 1.5rem; font-weight: 600; }
+.popup-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0.75rem 1.25rem;
+}
+.popup-body > * { flex: none; }
+.popup-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin-top: 0.5rem;
+  padding-right: 0.3rem;
+}
+.popup-scroll::-webkit-scrollbar { width: 6px; }
+.popup-scroll::-webkit-scrollbar-thumb { background: var(--line-warm); border-radius: 3px; }
+.popup-body h3 { margin: 0 0 0.1rem; font-size: 1.35rem; font-weight: 600; line-height: 1.2; }
 /* Round 3: the number reads as Lovable's saffron pill (kept inline —
    the popup title itself is unchanged). */
 .popup-body .num {
@@ -1898,61 +1943,78 @@ a.footer-line:hover { color: var(--terra); }
   margin-right: 0.45rem;
   vertical-align: 0.28em;
 }
-.popup-desc { color: var(--muted); margin: 0 0 0.6rem; }
+.popup-desc { color: var(--muted); margin: 0; font-size: 0.92rem; line-height: 1.35; }
+/* Round 9: Lovable shows the base price under the description
+   (mt-2 font-semibold text-primary). */
+.popup-price {
+  margin: 0.3rem 0 0;
+  font-weight: 700;
+  color: var(--terra);
+  font-size: 0.98rem;
+  line-height: 1.3;
+}
 .opt-group {
   /* Round 3: Lovable lists options as individual bordered rows
      under a small muted legend — no outer fieldset box. */
   border: none;
-  margin: 0 0 0.9rem;
+  margin: 0 0 0.6rem;
   padding: 0;
 }
 .opt-group legend {
-  font-size: 0.78rem;
+  /* Round 9: Lovable's legend is text-xs uppercase tracking-widest
+     with mb-2; tightened a touch for the no-scroll fit budget. */
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--muted);
   padding: 0;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.35rem;
 }
 .opt-row {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.6rem 0.9rem;
-  margin-bottom: 0.5rem;
+  /* Round 9: Lovable's rows are px-4 py-2.5 text-sm (~42px tall);
+     tightened to ~36px so a typical dish fits without scrolling. */
+  padding: 0.45rem 0.9rem;
+  margin-bottom: 0.45rem;
   border: 1px solid var(--line-warm);
   border-radius: 12px;
   cursor: pointer;
+  font-size: 0.875rem;
+  line-height: 1.4;
 }
+.opt-row:last-child { margin-bottom: 0; }
 .opt-row:hover { background: var(--tan); }
-.opt-row input { width: 1.15rem; height: 1.15rem; accent-color: var(--terra); }
+.opt-row input { width: 1.05rem; height: 1.05rem; accent-color: var(--terra); flex: none; }
 .opt-row .opt-name { flex: 1; }
-.opt-row .opt-price { color: var(--muted); font-weight: 600; font-size: 0.92rem; }
+.opt-row .opt-price { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+/* Round 9: the note field rides inside the popup's scroll area,
+   compacted to match the dialog's new scale. */
+.popup-scroll .field { margin: 0.55rem 0 0.15rem; }
+.popup-scroll .field label { font-size: 0.85rem; }
+.popup-scroll .field textarea { padding: 0.45rem 0.7rem; font-size: 0.92rem; }
 .popup-actions {
   display: flex;
   gap: 0.8rem;
   align-items: center;
-  margin-top: 0.9rem;
-  /* Usability item 4: pinned to the bottom of the scrolling popup
-     card so quantity + "Add to Cart" stay reachable while the
-     customer scrolls through the option groups. */
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  background: var(--surface);
-  padding: 0.65rem 0 0.15rem;
-  box-shadow: 0 -10px 14px -12px rgba(28, 24, 19, 0.35);
+  /* Round 9: the footer is a pinned row of the popup's flex column
+     (it was position:sticky inside a whole-card scroll), separated
+     by Lovable's border-t like its dialog footer. */
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--line-warm);
+  padding: 0.7rem 0 0.1rem;
 }
 .add-btn.popup-add {
   flex: 1;
   background: var(--terra);
   color: #fff;
-  height: 52px;
+  height: 46px;
   /* Round 3: Lovable's dialog Add bar is a full pill. */
   border-radius: 999px;
   justify-content: center;
-  font-size: 1.02rem;
+  font-size: 0.98rem;
   font-weight: 700;
   padding: 0 1rem;
   box-shadow: var(--shadow-warm);

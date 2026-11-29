@@ -84,7 +84,9 @@ export default function DishPopup({
             {item.name}
           </h3>
           <p className="popup-desc">{item.description}</p>
+          <p className="popup-price">{formatCents(item.price_cents)}</p>
 
+          <div className="popup-scroll">
           {(item.option_groups ?? []).map((g) => (
             <fieldset className="opt-group" key={g.name}>
               <legend>{g.name}</legend>
@@ -121,6 +123,7 @@ export default function DishPopup({
               placeholder="e.g. extra spicy, sauce on the side"
               maxLength={200}
             />
+          </div>
           </div>
 
           <div className="popup-actions">
