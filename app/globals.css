@@ -52,10 +52,26 @@
   --tan: #F3EAD9;
   --line-warm: #E7DAC6;
   --shadow-warm: 0 1px 3px rgba(90, 60, 30, 0.06), 0 12px 30px rgba(90, 60, 30, 0.12);
+
+  /* Round 3: sticky-header clearance. The sticky header's real
+     height is ~110px on desktop (64px main row + ~46px nav sub-row)
+     and can reach ~170px where .header-inner wraps (861–1100px);
+     the old flat 8.25rem offset sat within a few px of the true
+     height, so scrolled-to headings (.category-title carries no
+     scroll-margin of its own) landed half under the header. Every
+     sticky top / scroll margin now uses this one variable, sized
+     per breakpoint with breathing room. */
+  --header-clear: 9rem;
+}
+@media (min-width: 861px) and (max-width: 1100px) {
+  :root { --header-clear: 11.5rem; }
+}
+@media (max-width: 860px) {
+  :root { --header-clear: 6.5rem; }
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--header-clear); }
 body {
   margin: 0;
   font-family: var(--font-body), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -109,15 +125,16 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .header-inner {
   max-width: 1264px;
   margin: 0 auto;
+  /* Round 3: Lovable's header row is exactly 64px (h-16). */
   min-height: 64px;
-  padding: 0.5rem 1.25rem;
+  padding: 0 1.25rem;
   display: flex;
   align-items: center;
   gap: 1.1rem;
   flex-wrap: wrap;
 }
 @media (min-width: 960px) {
-  .header-inner { padding: 0.5rem 2.5rem; flex-wrap: nowrap; }
+  .header-inner { padding: 0 2.5rem; flex-wrap: nowrap; }
 }
 .site-header .brand {
   color: var(--ink);
@@ -128,10 +145,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   gap: 0.65rem;
   line-height: 1.15;
 }
-/* Lovable port round 2: round terracotta "M" logo mark. */
+/* Lovable port round 2: round terracotta "M" logo mark.
+   Round 3: sized to Lovable's mark (size-9/10 ≈ 40px). */
 .brand-mark {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   flex: none;
   border-radius: 50%;
   background: var(--terra);
@@ -140,15 +158,15 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   align-items: center;
   justify-content: center;
   font-family: var(--font-display), "Fraunces", Georgia, serif;
-  font-size: 1.3rem;
+  font-size: 1.2rem;
   font-weight: 700;
 }
 .brand-text { display: flex; flex-direction: column; }
 .site-header .brand h1 {
   margin: 0;
-  font-size: 1.45rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
 .site-header h1 .gold { color: var(--terra); }
@@ -231,6 +249,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   font-weight: 700;
   font-size: 0.95rem;
   white-space: nowrap;
+  box-shadow: var(--shadow-warm);
   /* Round 2: .header-contact carries the margin-left:auto push. */
   margin-left: 0;
 }
@@ -327,10 +346,12 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   text-decoration: none;
   font-weight: 700;
   font-size: 1rem;
-  border-radius: 16px;
-  min-height: 56px;
-  padding: 0.6rem 1.6rem;
+  /* Round 3: Lovable's CTAs are full pills with the warm shadow. */
+  border-radius: 999px;
+  min-height: 52px;
+  padding: 0.6rem 1.75rem;
   border: none;
+  box-shadow: var(--shadow-warm);
 }
 .btn-stage {
   display: inline-flex;
@@ -341,11 +362,12 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   text-decoration: none;
   font-weight: 600;
   font-size: 1rem;
-  border-radius: 16px;
-  min-height: 56px;
-  padding: 0.6rem 1.4rem;
-  border: 1px solid var(--line-warm);
+  border-radius: 999px;
+  min-height: 52px;
+  padding: 0.6rem 1.5rem;
+  border: 1px solid rgba(42, 35, 32, 0.2);
 }
+.btn-stage:hover { background: var(--tan); }
 .hero-cta {
   display: inline-block;
   background: var(--terra);
@@ -373,25 +395,30 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   .hero-inner { grid-template-columns: 1fr 1fr; gap: 2.5rem; padding: 3.5rem 2.5rem 2rem; }
 }
 .hero-kicker {
-  text-transform: uppercase;
-  letter-spacing: 1.1px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--terra);
+  /* Round 3: Lovable's hero eyebrow is a sage pill, not a text line. */
+  display: inline-flex;
+  align-items: center;
+  background: var(--sage-bg);
+  color: var(--sage-ink);
+  border-radius: 999px;
+  padding: 0.42rem 0.95rem;
+  font-size: 0.88rem;
+  font-weight: 600;
   margin: 0 0 0.5rem;
 }
-.hero-kicker.light { color: var(--terra); }
+.hero-kicker.light { color: var(--sage-ink); }
 .hero-copy h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 2.5rem;
-  line-height: 1.1;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-size: 2.9rem;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 @media (min-width: 960px) {
-  .hero-copy h2 { font-size: 3.4rem; }
+  .hero-copy h2 { font-size: 4.2rem; }
 }
+.hero-accent { color: var(--terra); }
 .hero-sub {
   color: var(--ink-soft);
   font-size: 1.12rem;
@@ -414,40 +441,86 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .hero-photo {
   width: 100%;
-  height: 280px;
+  /* Round 3: Lovable's hero media is aspect-[5/4] with a 2.5rem radius. */
+  aspect-ratio: 5 / 4;
+  height: auto;
   object-fit: cover;
-  border-radius: 22px;
+  border-radius: 2.5rem;
   display: block;
   background: var(--tan);
   box-shadow: var(--shadow-warm);
 }
-@media (min-width: 960px) {
-  .hero-photo { height: 420px; }
-}
 
 /* Lovable port round 2: split hero (copy left, media right — the
-   media element moved inside .hero-inner) + trust-badge strip. */
-.hero-media { min-width: 0; }
+   media element moved inside .hero-inner) + trust-badge strip.
+   Round 3: the badges become Lovable's white trust card (icon
+   circles + title/sub rows) and the media gains Lovable's floating
+   signature-dish price card. */
+.hero-media { min-width: 0; position: relative; }
+.hero-price-card {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 0.65rem 1.05rem;
+  box-shadow: var(--shadow-warm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.hero-price-card span {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.hero-price-card strong {
+  font-family: var(--font-display), "Fraunces", Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
 .hero-badges {
   max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 1.25rem 2.4rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
+  margin: 0 auto 2.4rem;
+  padding: 1rem;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-warm);
+  border-radius: 24px;
+  width: calc(100% - 2.5rem);
+}
+@media (min-width: 720px) {
+  .hero-badges { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 960px) {
-  .hero-badges { padding: 0 2.5rem 3rem; }
+  .hero-badges { width: calc(100% - 5rem); margin-bottom: 3rem; }
 }
 .hero-badge {
-  background: var(--sage-bg);
-  color: var(--sage-ink);
-  font-weight: 700;
-  font-size: 0.9rem;
-  border-radius: 999px;
-  padding: 0.45rem 0.95rem;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  color: var(--ink);
 }
+.hero-badge .hb-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--terra-wash);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+}
+.hero-badge .hb-text { display: flex; flex-direction: column; line-height: 1.3; }
+.hero-badge .hb-text strong { font-weight: 600; font-size: 0.98rem; }
+.hero-badge .hb-text span { color: var(--muted); font-size: 0.85rem; }
 
 .wrap { max-width: 1200px; margin: 0 auto; padding: 0 1.25rem 6.5rem; }
 @media (min-width: 960px) {
@@ -464,18 +537,24 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .section-head h2 {
   margin: 0;
-  font-size: 1.65rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  /* Round 3: Lovable section heads are Fraunces text-4xl semibold. */
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 .section-head a { font-weight: 700; text-decoration: none; white-space: nowrap; }
 
 .category-title {
-  margin: 2.2rem 0 1rem;
-  font-size: 1.65rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  margin: 2.6rem 0 1.1rem;
+  /* Round 3: Lovable category heads are Fraunces text-2xl semibold,
+     and they carry the shared header clearance so a scrolled-to
+     heading never tucks under the sticky header (the clipped
+     "Platters" bug). */
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--ink);
+  scroll-margin-top: var(--header-clear);
 }
 
 /* "How would you like it?" service cards */
@@ -487,7 +566,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .how-card {
   background: var(--surface);
   border: 1px solid var(--line-warm);
-  border-radius: 16px;
+  border-radius: 24px;
   padding: 1.5rem;
   text-decoration: none;
   color: var(--ink);
@@ -506,7 +585,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   font-size: 1.45rem;
   margin-bottom: 0.3rem;
 }
-.how-card strong { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+.how-card strong { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; }
 .how-card .how-desc { color: var(--ink-soft); font-size: 0.97rem; line-height: 1.45; }
 .how-card .how-link { color: var(--terra); font-weight: 700; font-size: 0.95rem; margin-top: 0.3rem; }
 
@@ -539,15 +618,15 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .cat-pill {
   display: inline-flex;
   align-items: center;
-  height: 44px;
-  padding: 0 1.25rem;
+  height: 40px;
+  padding: 0 1.1rem;
   background: var(--surface);
   border: 1px solid var(--line-warm);
   border-radius: 999px;
   color: var(--ink);
   text-decoration: none;
-  font-weight: 600;
-  font-size: 0.95rem;
+  font-weight: 500;
+  font-size: 0.92rem;
 }
 .cat-pill:hover { border-color: var(--terra); }
 
@@ -555,7 +634,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .visit-box {
   background: var(--surface);
   border: 1px solid var(--line-warm);
-  border-radius: 16px;
+  border-radius: 24px;
   padding: 0.4rem 1.5rem 1.4rem;
   box-shadow: var(--shadow-warm);
 }
@@ -571,14 +650,14 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   gap: 1rem;
   max-width: 1200px;
   margin: 1rem auto 0;
-  padding: 1.1rem 1.25rem;
+  padding: 1.25rem 1.4rem;
   background: var(--tan);
-  border-radius: 16px;
+  border-radius: 24px;
   color: var(--ink);
 }
 .promo-box img {
-  width: 84px;
-  height: 84px;
+  width: 92px;
+  height: 92px;
   border-radius: 16px;
   object-fit: cover;
   flex: none;
@@ -612,7 +691,8 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .card {
   background: var(--surface);
   border: 1px solid var(--line-warm);
-  border-radius: 16px;
+  /* Round 3: Lovable cards are rounded-3xl (24px). */
+  border-radius: 24px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -620,6 +700,22 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   transition: transform 0.16s ease, border-color 0.16s ease;
 }
 .card:hover { border-color: var(--terra); transform: translateY(-2px); }
+/* Round 3: the dish photo now sits in a wrapper so the menu number
+   rides ON the photo as Lovable's saffron pill badge. */
+.card-photo { position: relative; background: var(--tan); }
+.card-num {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  background: var(--saffron-pop);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+}
 .card img {
   width: 100%;
   height: 170px;
@@ -632,7 +728,6 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .card-body { padding: 1rem; display: flex; flex-direction: column; gap: 0.35rem; flex: 1; }
 .card-body h3 { margin: 0; font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
-.card-body .num { color: var(--muted); font-weight: 700; margin-right: 0.25rem; }
 .card-body p {
   margin: 0;
   color: var(--muted);
@@ -647,20 +742,35 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .price-row { display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; gap: 0.5rem; }
 .price { font-size: 1.02rem; font-weight: 700; color: var(--terra); font-variant-numeric: tabular-nums; }
 .price .from { font-size: 0.82rem; font-weight: 400; color: var(--muted); }
+/* Round 3 (menu cards): Lovable's price is charcoal semibold, with
+   the "from" caption small and muted above it. Homepage cards keep
+   the terracotta price, like Lovable's popular-dish row. */
+.menu-layout .price {
+  color: var(--ink);
+  font-weight: 600;
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.menu-layout .price .from { font-size: 0.72rem; font-weight: 500; }
 .add-btn {
-  background: var(--terra);
-  color: #FFFEFA;
+  /* Round 3: Lovable's Add is a soft terracotta-wash pill, one line;
+     it deepens to solid terracotta when the card is hovered. */
+  background: var(--terra-wash);
+  color: var(--terra-deep);
   border: none;
   border-radius: 999px;
-  padding: 0 0.95rem;
+  padding: 0 0.85rem;
   height: 34px;
-  font-weight: 700;
-  font-size: 0.92rem;
+  font-weight: 600;
+  font-size: 0.88rem;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
 }
-.add-btn:hover { background: var(--terra-deep); }
+.add-btn:hover { background: var(--terra); color: #FFFEFA; }
+.card:hover .add-btn { background: var(--terra); color: #FFFEFA; }
 .add-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 a.card.home-card { text-decoration: none; color: var(--ink); }
 .has-options { color: var(--terra); font-size: 0.85rem; font-weight: 600; margin: 0; }
@@ -684,6 +794,39 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   line-height: 1;
 }
 .qty-controls .count { font-weight: 800; min-width: 1.2rem; text-align: center; }
+/* Round 3: inside menu cards and the dish popup, the stepper takes
+   Lovable's soft look — one bordered pill, borderless round buttons.
+   (Cart-line steppers keep the established outline circles.) */
+.card .qty-controls, .popup-actions .qty-controls {
+  gap: 0.1rem;
+  border: 1px solid var(--line-warm);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 2px;
+}
+.card .qty-controls button, .popup-actions .qty-controls button {
+  width: 30px; height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+.card .qty-controls button:hover, .popup-actions .qty-controls button:hover { background: var(--tan); }
+.card .qty-controls .count, .popup-actions .qty-controls .count { font-weight: 700; font-size: 0.92rem; }
+
+/* Round 3: homepage dish cards match Lovable's popular-dish cards —
+   4/3 photo, roomier body, Fraunces name, one-line description. */
+.card.home-card img { aspect-ratio: 4 / 3; height: auto; }
+.card.home-card .card-body { padding: 1.25rem; }
+.card.home-card .card-body h3 {
+  font-family: var(--font-display), "Fraunces", Georgia, serif;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.card.home-card .card-body p {
+  -webkit-line-clamp: 1;
+  flex: none;
+}
 
 /* Menu layout: sidebar + main */
 .menu-layout {
@@ -695,26 +838,18 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
 }
 .menu-sidebar {
   position: sticky;
-  /* Clears the sticky site header (bars cleanup 2026-11-22; raised
-     in round 2 for the taller slim header + nav sub-row). */
-  top: 8.25rem;
+  /* Round 3: clears the sticky site header via the shared variable. */
+  top: var(--header-clear);
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  /* Lovable port: the category rail is a warm card. */
-  background: var(--surface);
-  border: 1px solid var(--line-warm);
-  border-radius: 16px;
-  box-shadow: var(--shadow-warm);
-  padding: 0.9rem 0.7rem;
-}
-.menu-sidebar .sidebar-title {
-  margin: 0 0 0.5rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1.1px;
-  color: var(--muted);
+  /* Round 3: Lovable's rail is unboxed — plain text rows on the
+     canvas, the active category a solid terracotta pill. */
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0.25rem 0;
 }
 .menu-sidebar > button {
   text-align: left;
@@ -723,14 +858,15 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   border-radius: 12px;
   padding: 0.6rem 0.85rem;
   font-weight: 500;
-  font-size: 0.98rem;
-  color: var(--ink);
+  font-size: 0.92rem;
+  color: var(--muted);
   min-height: 42px;
 }
-.menu-sidebar > button:hover { background: var(--tan); }
-.menu-sidebar > button.active { background: var(--terra); color: #FFFEFA; font-weight: 700; }
-.menu-sidebar .sidebar-account { margin-top: 0.8rem; border-top: 1px solid var(--hairline); padding-top: 0.8rem; }
-.menu-sidebar .sidebar-account a { text-decoration: none; font-weight: 600; }
+.menu-sidebar > button:hover { background: var(--tan); color: var(--ink); }
+.menu-sidebar > button.active { background: var(--terra); color: #FFFEFA; font-weight: 600; }
+.menu-sidebar .sidebar-account { margin-top: 0.8rem; padding-top: 0.4rem; font-size: 0.9rem; color: var(--muted); }
+.menu-sidebar .sidebar-account a { text-decoration: none; font-weight: 600; color: var(--ink-soft); }
+.menu-sidebar .sidebar-account a:hover { color: var(--terra); }
 .menu-search input {
   width: 100%;
   padding: 0.8rem 1.1rem;
@@ -764,33 +900,47 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     box-shadow: none;
     padding: 0;
   }
-  .menu-sidebar .sidebar-title { width: 100%; }
   .menu-sidebar > button {
     border: 1px solid var(--hairline);
     background: var(--surface);
     border-radius: 999px;
     min-height: 40px;
+    color: var(--ink);
   }
   .menu-sidebar > button.active { background: var(--terra); color: #FFFEFA; border-color: transparent; }
-  .menu-sidebar .sidebar-account { border-top: none; margin-top: 0; padding-top: 0; }
+  .menu-sidebar .sidebar-account { margin-top: 0; padding-top: 0; }
 }
 
 /* Lovable port round 2 — horizontal menu cards (desktop): photo on
-   the left (~1/3), name / description / price + Add on the right,
-   two cards per row in the center column. Scoped to .menu-layout so
-   the homepage dish cards keep the round-1 stacked look; phones keep
-   the stacked card too. */
+   the left, name / description / price + Add on the right, two cards
+   per row in the center column. Scoped to .menu-layout so the
+   homepage dish cards keep the stacked look; phones keep the
+   stacked card too.
+   Round 3 — the photo becomes Lovable's inset: the card carries
+   12px padding and the photo is a 112px rounded-2xl (16px) square
+   inside it instead of a full-bleed edge. */
 @media (min-width: 900px) {
   .menu-layout .menu-grid { grid-template-columns: repeat(2, 1fr); }
-  .menu-layout .card { flex-direction: row; }
-  .menu-layout .card img {
-    width: 34%;
-    height: auto;
-    min-height: 132px;
+  .menu-layout .card {
+    flex-direction: row;
+    padding: 0.75rem;
+    gap: 1rem;
+  }
+  .menu-layout .card-photo {
+    width: 112px;
     flex: none;
     align-self: stretch;
+    border-radius: 16px;
+    overflow: hidden;
   }
-  .menu-layout .card-body { padding: 0.9rem 1rem; }
+  .menu-layout .card-photo img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .menu-layout .card-body { padding: 0.15rem 0.1rem 0.15rem 0; }
 }
 
 /* Lovable port round 2 — always-visible bag panel (wide desktop).
@@ -806,13 +956,14 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     flex-direction: column;
     gap: 0.85rem;
     position: sticky;
-    top: 8.25rem;
+    top: var(--header-clear);
     background: var(--surface);
     border: 1px solid var(--line-warm);
-    border-radius: 16px;
+    /* Round 3: Lovable's bag card is rounded-3xl with p-5. */
+    border-radius: 24px;
     box-shadow: var(--shadow-warm);
-    padding: 1.1rem 1.1rem 1.2rem;
-    max-height: calc(100vh - 9.5rem);
+    padding: 1.25rem;
+    max-height: calc(100vh - var(--header-clear) - 1.25rem);
     overflow-y: auto;
   }
   .bag-panel-head {
@@ -824,19 +975,63 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   .bag-panel-head h3 {
     margin: 0;
     font-family: var(--font-display), "Fraunces", Georgia, serif;
-    font-size: 1.35rem;
-    font-weight: 700;
+    font-size: 1.5rem;
+    font-weight: 600;
     letter-spacing: -0.02em;
   }
   .bag-panel-count { color: var(--muted); font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
-  .bag-panel .toggle-row { margin: 0; }
-  .bag-panel .toggle-row button { flex: 1; }
-  .bag-panel-lines { display: flex; flex-direction: column; }
-  .bag-panel .cart-line-wrap { padding: 0.55rem 0 0.65rem; }
-  .bag-panel .cart-line-wrap:first-child { padding-top: 0; }
+  /* Round 3: Lovable's segmented track — tan track, the selected
+     mode a white pill with a soft shadow, the other muted text. */
+  .bag-panel .bag-toggle {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    background: var(--tan);
+    border-radius: 999px;
+    padding: 4px;
+  }
+  .bag-panel .bag-toggle button {
+    border: none;
+    background: transparent;
+    border-radius: 999px;
+    padding: 0.5rem 0.25rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .bag-panel .bag-toggle button.active {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgba(90, 60, 30, 0.18);
+  }
+  .bag-panel .bag-toggle button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .bag-panel-lines { display: flex; flex-direction: column; gap: 0.6rem; }
+  /* Round 3: each bag line sits in Lovable's soft cream inset box.
+     Scoped to the panel — the checkout bag step renders the same
+     markup with its established ruled rows. */
+  .bag-panel .cart-line-wrap {
+    background: #FAF3E6;
+    border-bottom: none;
+    border-radius: 12px;
+    padding: 0.7rem 0.75rem;
+  }
   .bag-panel .line-photo { width: 44px; height: 44px; border-radius: 10px; }
   .bag-panel .breakdown { margin-top: 0.2rem; }
-  .bag-panel-empty { margin: 0; color: var(--muted); line-height: 1.5; }
+  .bag-panel .breakdown .row { font-size: 0.92rem; }
+  .bag-panel .breakdown .row span:first-child { color: var(--muted); }
+  .bag-panel .breakdown .row.grand { font-size: 1.05rem; font-weight: 700; }
+  .bag-panel .breakdown .row.grand span:first-child { color: var(--ink); }
+  .bag-panel-empty {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.5;
+    border: 1.5px dashed var(--line-warm);
+    border-radius: 16px;
+    padding: 1.6rem 1rem;
+    text-align: center;
+  }
   .bag-panel-checkout {
     background: var(--terra);
     color: #FFFEFA;
@@ -844,9 +1039,10 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     border-radius: 999px;
     min-height: 52px;
     width: 100%;
-    font-weight: 800;
+    font-weight: 700;
     font-size: 1.02rem;
     font-variant-numeric: tabular-nums;
+    box-shadow: var(--shadow-warm);
   }
   .bag-panel-checkout:hover { background: var(--terra-deep); }
   .bag-panel-checkout--static {
@@ -893,7 +1089,7 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
    and a .cartbar-spacer keeps page content clear of it. */
 .cart-bar button:disabled { opacity: 0.55; cursor: not-allowed; }
 .cartbar-spacer { height: 6rem; }
-#checkout, #menu-top { scroll-margin-top: 8.25rem; }
+#checkout, #menu-top { scroll-margin-top: var(--header-clear); }
 /* Bars follow-up 2026-11-22: while the checkout panel is open it is
    the only thing on the screen (the menu hides — the reference site's
    separate bag page), and any field the customer taps or that is
@@ -1254,16 +1450,92 @@ button.bag-btn { border: none; cursor: pointer; font-family: inherit; }
 
 /* ============================ FOOTER ============================ */
 
+/* Round 3: the footer takes Lovable's actual layout — light card
+   surface, three columns (brand + contact / Hours / map tile) and
+   a quiet legal line — replacing the round-1 charcoal block. */
 .site-footer {
-  background: #2A2320;
-  color: rgba(251, 247, 240, 0.75);
-  text-align: center;
-  padding: 2.2rem 1.25rem 6rem;
-  font-size: 0.92rem;
+  background: var(--surface);
+  color: var(--ink-soft);
+  border-top: 1px solid var(--line-warm);
+  padding: 3rem 1.25rem 6.5rem;
+  font-size: 0.9rem;
   margin-top: 3.5rem;
-  line-height: 1.6;
+  line-height: 1.55;
 }
-.site-footer a { color: var(--saffron-pop); text-decoration: none; font-weight: 600; }
+@media (min-width: 960px) {
+  .site-footer { padding-left: 2.5rem; padding-right: 2.5rem; }
+}
+.footer-grid {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  gap: 2.2rem;
+}
+@media (min-width: 860px) {
+  .footer-grid { grid-template-columns: 1fr 1fr 1.2fr; gap: 2.5rem; }
+}
+.footer-name {
+  font-family: var(--font-display), "Fraunces", Georgia, serif;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+.footer-halal {
+  display: inline-block;
+  margin-top: 0.45rem;
+  background: var(--sage-bg);
+  color: var(--sage-ink);
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.footer-line {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.8rem 0 0;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+a.footer-line:hover { color: var(--terra); }
+.footer-note { color: var(--muted); margin: 0.5rem 0 0; }
+.footer-head { font-weight: 700; color: var(--ink); margin: 0 0 0.6rem; }
+.footer-hours > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.28rem 0;
+  font-variant-numeric: tabular-nums;
+}
+.footer-hours > div span:first-child { color: var(--muted); }
+.footer-map {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 9rem;
+  border: 1px solid var(--line-warm);
+  border-radius: 24px;
+  background: var(--tan);
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 600;
+}
+.footer-map:hover { border-color: var(--terra); }
+.footer-map-pin { font-size: 1.8rem; line-height: 1; }
+.footer-legal {
+  max-width: 1200px;
+  margin: 2.2rem auto 0;
+  border-top: 1px solid var(--line-warm);
+  padding-top: 1.2rem;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.footer-legal a { color: var(--terra); text-decoration: none; font-weight: 600; }
 
 /* ============================ TRACK ============================ */
 
@@ -1327,25 +1599,58 @@ button.bag-btn { border: none; cursor: pointer; font-family: inherit; }
   border-radius: 50%;
   font-size: 1rem;
 }
-.popup-photo { width: 100%; height: 210px; object-fit: cover; display: block; background: var(--tan); }
-.popup-body { padding: 1.1rem 1.2rem 1.3rem; }
-.popup-body h3 { margin: 0 0 0.2rem; font-size: 1.25rem; font-weight: 700; }
-.popup-body .num { color: var(--muted); font-weight: 700; margin-right: 0.25rem; }
+.popup-photo {
+  width: 100%;
+  /* Round 3: Lovable's dialog photo is aspect-[16/10]. */
+  aspect-ratio: 16 / 10;
+  height: auto;
+  object-fit: cover;
+  display: block;
+  background: var(--tan);
+}
+.popup-body { padding: 1.5rem; }
+.popup-body h3 { margin: 0 0 0.2rem; font-size: 1.5rem; font-weight: 600; }
+/* Round 3: the number reads as Lovable's saffron pill (kept inline —
+   the popup title itself is unchanged). */
+.popup-body .num {
+  display: inline-block;
+  background: var(--saffron-pop);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.16rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  margin-right: 0.45rem;
+  vertical-align: 0.28em;
+}
 .popup-desc { color: var(--muted); margin: 0 0 0.6rem; }
 .opt-group {
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  margin: 0 0 0.7rem;
-  padding: 0.5rem 0.8rem 0.7rem;
+  /* Round 3: Lovable lists options as individual bordered rows
+     under a small muted legend — no outer fieldset box. */
+  border: none;
+  margin: 0 0 0.9rem;
+  padding: 0;
 }
-.opt-group legend { font-weight: 700; color: var(--ink); padding: 0 0.3rem; }
+.opt-group legend {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  padding: 0;
+  margin-bottom: 0.45rem;
+}
 .opt-row {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.34rem 0;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--line-warm);
+  border-radius: 12px;
   cursor: pointer;
 }
+.opt-row:hover { background: var(--tan); }
 .opt-row input { width: 1.15rem; height: 1.15rem; accent-color: var(--terra); }
 .opt-row .opt-name { flex: 1; }
 .opt-row .opt-price { color: var(--muted); font-weight: 600; font-size: 0.92rem; }
@@ -1369,11 +1674,13 @@ button.bag-btn { border: none; cursor: pointer; font-family: inherit; }
   background: var(--terra);
   color: #fff;
   height: 52px;
-  border-radius: var(--radius);
+  /* Round 3: Lovable's dialog Add bar is a full pill. */
+  border-radius: 999px;
   justify-content: center;
   font-size: 1.02rem;
   font-weight: 700;
   padding: 0 1rem;
+  box-shadow: var(--shadow-warm);
 }
 .qty-controls.big button { width: 2.4rem; height: 2.4rem; font-size: 1.2rem; }
 .qty-controls.small button { width: 1.7rem; height: 1.7rem; font-size: 0.95rem; }

@@ -1027,22 +1027,22 @@ export default function Storefront({
     const inCart = totalQtyFor(m.id);
     return (
       <article className="card" key={m.id}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={dishPhotos[m.id] ?? m.image}
-          alt={m.name}
-          loading="lazy"
-          onClick={hasOptions ? () => setPopupItem(m) : undefined}
-          style={hasOptions ? { cursor: "pointer" } : undefined}
-          onError={(e) => {
-            (e.target as HTMLImageElement).style.visibility = "hidden";
-          }}
-        />
+        <div className="card-photo">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={dishPhotos[m.id] ?? m.image}
+            alt={m.name}
+            loading="lazy"
+            onClick={hasOptions ? () => setPopupItem(m) : undefined}
+            style={hasOptions ? { cursor: "pointer" } : undefined}
+            onError={(e) => {
+              (e.target as HTMLImageElement).style.visibility = "hidden";
+            }}
+          />
+          {m.number && <span className="card-num">{m.number}</span>}
+        </div>
         <div className="card-body">
-          <h3>
-            {m.number && <span className="num">{m.number}</span>}
-            {m.name}
-          </h3>
+          <h3>{m.name}</h3>
           <p>{m.description}</p>
           {hasOptions && <p className="has-options">✦ Has add-ons &amp; options</p>}
           <div className="price-row">
@@ -1339,7 +1339,6 @@ export default function Storefront({
           id="menu-top"
         >
           <aside className="menu-sidebar">
-            <h2 className="sidebar-title">Menu</h2>
             <button
               type="button"
               className={activeCat === "All" ? "active" : ""}
@@ -1414,22 +1413,24 @@ export default function Storefront({
                 {itemCount} item{itemCount === 1 ? "" : "s"}
               </span>
             </div>
-            <div className="toggle-row bag-panel-toggle">
+            <div className="bag-toggle" role="group" aria-label="Order type">
               <button
                 type="button"
+                aria-pressed={fulfillment === "pickup"}
                 className={fulfillment === "pickup" ? "active" : ""}
                 disabled={pickupOff}
                 onClick={() => setFulfillment("pickup")}
               >
-                🏃 Pickup{pickupOff ? " (off)" : ""}
+                Pickup{pickupOff ? " (off)" : ""}
               </button>
               <button
                 type="button"
+                aria-pressed={fulfillment === "delivery"}
                 className={fulfillment === "delivery" ? "active" : ""}
                 disabled={deliveryOff}
                 onClick={() => setFulfillment("delivery")}
               >
-                🛵 Delivery{deliveryOff ? " (off)" : ""}
+                Delivery{deliveryOff ? " (off)" : ""}
               </button>
             </div>
             {lines.length === 0 ? (
@@ -2061,14 +2062,52 @@ export default function Storefront({
 
       {!showCheckout && (
       <footer className="site-footer">
-        Madinah Market · 3126 S Parker Rd, Aurora, CO 80014 ·{" "}
-        <a href="tel:+17207630786">720-763-0786</a>
-        <br />
-        🏃 Pickup: Mon–Sat {formatWindow(pickupWins[1])} · Sun {formatWindow(pickupWins[0])}
-        <br />
-        🛵 Delivery: Mon–Sat {formatWindow(deliveryWins[1])} · Sun {formatWindow(deliveryWins[0])}
-        <br />
-        Aurora, Colorado · 100% Halal · Kabob, Turkish, Afghan Persian &amp; Middle Eastern
+        <div className="footer-grid">
+          <div className="footer-col">
+            <p className="footer-name">Madinah Market</p>
+            <span className="footer-halal">100% Halal</span>
+            <p className="footer-line">📍 3126 S Parker Rd, Aurora, CO 80014</p>
+            <a className="footer-line" href="tel:+17207630786">
+              📞 720-763-0786
+            </a>
+            <p className="footer-note">Pickup and delivery available.</p>
+          </div>
+          <div className="footer-col">
+            <p className="footer-head">🕙 Hours</p>
+            <div className="footer-hours">
+              <div>
+                <span>Pickup · Mon–Sat</span>
+                <span>{formatWindow(pickupWins[1])}</span>
+              </div>
+              <div>
+                <span>Pickup · Sun</span>
+                <span>{formatWindow(pickupWins[0])}</span>
+              </div>
+              <div>
+                <span>Delivery · Mon–Sat</span>
+                <span>{formatWindow(deliveryWins[1])}</span>
+              </div>
+              <div>
+                <span>Delivery · Sun</span>
+                <span>{formatWindow(deliveryWins[0])}</span>
+              </div>
+            </div>
+          </div>
+          <a
+            className="footer-map"
+            href="https://www.google.com/maps/search/?api=1&query=3126+S+Parker+Rd+Aurora+CO+80014"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span className="footer-map-pin" aria-hidden="true">
+              📍
+            </span>
+            <span>Open in Maps</span>
+          </a>
+        </div>
+        <p className="footer-legal">
+          © {new Date().getFullYear()} Madinah Market · Aurora, Colorado
+        </p>
       </footer>
       )}
 

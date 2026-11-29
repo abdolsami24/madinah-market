@@ -51,13 +51,13 @@ export default async function HomePage() {
   function dishCard(m: MenuItem) {
     return (
       <Link href="/menu" className="card home-card" key={m.id}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={photos[m.id] ?? m.image} alt={m.name} loading="lazy" />
+        <div className="card-photo">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={photos[m.id] ?? m.image} alt={m.name} loading="lazy" />
+          {m.number && <span className="card-num">{m.number}</span>}
+        </div>
         <div className="card-body">
-          <h3>
-            {m.number && <span className="num">{m.number}</span>}
-            {m.name}
-          </h3>
+          <h3>{m.name}</h3>
           <p>{m.description}</p>
           <div className="price-row">
             <span className="price">{formatCents(m.price_cents)}</span>
@@ -80,7 +80,10 @@ export default async function HomePage() {
         <div className="hero-inner">
           <div className="hero-copy">
             <p className="hero-kicker light">Aurora, Colorado · 100% halal</p>
-            <h2>Fire-grilled kabobs, fresh bread and saffron rice.</h2>
+            <h2>
+              Fire-grilled kabobs, fresh bread and{" "}
+              <span className="hero-accent">saffron rice.</span>
+            </h2>
             <p className="hero-sub">
               Order online for pickup or delivery. Made to order in our kitchen
               on South Parker Road.
@@ -120,13 +123,44 @@ export default async function HomePage() {
                   alt={heroDish.name}
                 />
               )}
+              <div className="hero-price-card">
+                <span>
+                  {heroDish.number ? `${heroDish.number} ` : ""}
+                  {heroDish.name}
+                </span>
+                <strong>{formatCents(heroDish.price_cents)}</strong>
+              </div>
             </div>
           )}
         </div>
         <div className="hero-badges">
-          <span className="hero-badge">☪️ 100% Halal</span>
-          <span className="hero-badge">🔥 Fire-Grilled Daily</span>
-          <span className="hero-badge">🏠 Family Owned in Aurora</span>
+          <div className="hero-badge">
+            <span className="hb-icon" aria-hidden="true">
+              ☪️
+            </span>
+            <span className="hb-text">
+              <strong>100% Halal</strong>
+              <span>Every cut, every day</span>
+            </span>
+          </div>
+          <div className="hero-badge">
+            <span className="hb-icon" aria-hidden="true">
+              🔥
+            </span>
+            <span className="hb-text">
+              <strong>Fire-Grilled Daily</strong>
+              <span>Skewers made to order</span>
+            </span>
+          </div>
+          <div className="hero-badge">
+            <span className="hb-icon" aria-hidden="true">
+              🏠
+            </span>
+            <span className="hb-text">
+              <strong>Family Owned in Aurora</strong>
+              <span>Serving our neighbors</span>
+            </span>
+          </div>
         </div>
       </section>
 
@@ -263,13 +297,54 @@ export default async function HomePage() {
       </main>
 
       <footer className="site-footer">
-        Madinah Market · 3126 S Parker Rd, Aurora, CO 80014 ·{" "}
-        <a href="tel:+17207630786">720-763-0786</a>
-        <br />
-        Aurora, Colorado · 100% Halal · Kabob, Turkish, Afghan Persian &amp; Middle Eastern
-        <br />
-        <a href="/privacy">Privacy Policy</a> ·{" "}
-        <a href="/terms">Terms &amp; Conditions</a>
+        <div className="footer-grid">
+          <div className="footer-col">
+            <p className="footer-name">Madinah Market</p>
+            <span className="footer-halal">100% Halal</span>
+            <p className="footer-line">📍 3126 S Parker Rd, Aurora, CO 80014</p>
+            <a className="footer-line" href="tel:+17207630786">
+              📞 720-763-0786
+            </a>
+            <p className="footer-note">Pickup and delivery available.</p>
+          </div>
+          <div className="footer-col">
+            <p className="footer-head">🕙 Hours</p>
+            <div className="footer-hours">
+              <div>
+                <span>Pickup · Mon–Sat</span>
+                <span>{formatWindow(pickupWins[1])}</span>
+              </div>
+              <div>
+                <span>Pickup · Sun</span>
+                <span>{formatWindow(pickupWins[0])}</span>
+              </div>
+              <div>
+                <span>Delivery · Mon–Sat</span>
+                <span>{formatWindow(deliveryWins[1])}</span>
+              </div>
+              <div>
+                <span>Delivery · Sun</span>
+                <span>{formatWindow(deliveryWins[0])}</span>
+              </div>
+            </div>
+          </div>
+          <a
+            className="footer-map"
+            href="https://www.google.com/maps/search/?api=1&query=3126+S+Parker+Rd+Aurora+CO+80014"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span className="footer-map-pin" aria-hidden="true">
+              📍
+            </span>
+            <span>Open in Maps</span>
+          </a>
+        </div>
+        <p className="footer-legal">
+          © {new Date().getFullYear()} Madinah Market · Aurora, Colorado ·{" "}
+          <a href="/privacy">Privacy Policy</a> ·{" "}
+          <a href="/terms">Terms &amp; Conditions</a>
+        </p>
       </footer>
     </>
   );
