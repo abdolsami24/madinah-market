@@ -10,9 +10,11 @@
 import { NextResponse } from "next/server";
 import { supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
 import {
+  listDeviceCodes,
   listDevices,
   saveSquareDeviceId,
   squareEnvConfigured,
+  type SquareDeviceCode,
 } from "@/lib/square";
 import { logAudit } from "@/lib/audit";
 
@@ -40,17 +42,44 @@ export async function POST(req: Request) {
     const terminal = devices.find(
       (d) => d.product_type === "TERMINAL_API" && d.status === "PAIRED"
     );
-    if (terminal) {
-      await saveSquareDeviceId(terminal.id);
+    let savedId = terminal?.id ?? null;
+    if (savedId) {
+      await saveSquareDeviceId(savedId);
+    }
+    // Fallback: ask Square about the pairing codes themselves. A
+    // code the Terminal consumed reads PAIRED and carries the
+    // device_id it paired — the deterministic record, used when
+    // ListDevices doesn't surface the Terminal-API device (seen
+    // live 2026-11-29: the list held only the POS registration
+    // while the Terminal sat paired on its idle screen).
+    let deviceCodes: SquareDeviceCode[] = [];
+    if (!savedId) {
+      try {
+        deviceCodes = await listDeviceCodes();
+        const paired = deviceCodes.find(
+          (c) =>
+            c.product_type === "TERMINAL_API" &&
+            c.status === "PAIRED" &&
+            c.device_id
+        );
+        if (paired?.device_id) {
+          await saveSquareDeviceId(paired.device_id);
+          savedId = paired.device_id;
+        }
+      } catch (err) {
+        console.error("[admin] Square device-code list failed:", err);
+      }
     }
     await logAudit(user.email ?? user.id, "square.devices_refresh", {
       found: devices.length,
-      saved_device_id: terminal?.id ?? null,
+      saved_device_id: savedId,
+      codes: deviceCodes.map((c) => ({ code: c.code, status: c.status })),
     });
     return NextResponse.json({
       ok: true,
       devices,
-      saved_device_id: terminal?.id ?? null,
+      device_codes: deviceCodes,
+      saved_device_id: savedId,
     });
   } catch (err) {
     console.error("[admin] Square device list failed:", err);

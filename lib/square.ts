@@ -312,6 +312,42 @@ export async function listDevices(): Promise<SquareDevice[]> {
   });
 }
 
+export interface SquareDeviceCode {
+  id: string;
+  code: string | null;
+  status: string | null; // UNPAIRED | PAIRED | EXPIRED (Square's values)
+  device_id: string | null;
+  product_type: string | null;
+}
+
+/**
+ * Lists the store location's recent device codes (Devices API). A
+ * code the Terminal consumed reads status PAIRED and carries the
+ * device_id it paired — the deterministic pairing record, kept as
+ * the fallback for when ListDevices does not surface the
+ * Terminal-API device itself.
+ */
+export async function listDeviceCodes(): Promise<SquareDeviceCode[]> {
+  const locationId = squareLocationId();
+  if (!locationId) return [];
+  const data = await squareFetch<{
+    device_codes?: Record<string, unknown>[];
+  }>(
+    `/v2/devices/codes?location_id=${encodeURIComponent(locationId)}&limit=100`,
+    { method: "GET" }
+  );
+  return (data.device_codes ?? []).map((c) => {
+    const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+    return {
+      id: String(c.id ?? ""),
+      code: str(c.code),
+      status: str(c.status),
+      device_id: str(c.device_id),
+      product_type: str(c.product_type),
+    };
+  });
+}
+
 // ---- Webhook signature --------------------------------------------------------
 
 /**

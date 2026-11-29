@@ -69,6 +69,14 @@ interface SquareDeviceRow {
   status: string | null;
 }
 
+interface SquareCodeRow {
+  id: string;
+  code: string | null;
+  status: string | null;
+  device_id: string | null;
+  product_type: string | null;
+}
+
 interface AdminState {
   settings: {
     ordering_enabled: boolean;
@@ -350,6 +358,7 @@ export default function AdminPanel() {
   // issued (shown big until used) and the last device list pulled.
   const [squarePairCode, setSquarePairCode] = useState<string | null>(null);
   const [squareDevices, setSquareDevices] = useState<SquareDeviceRow[]>([]);
+  const [squareCodes, setSquareCodes] = useState<SquareCodeRow[]>([]);
   const [section, setSection] = useState<Section>("Overview");
 
   // Panel section data (loaded lazily per section).
@@ -2631,6 +2640,9 @@ export default function AdminPanel() {
                 if (data && Array.isArray(data.devices)) {
                   setSquareDevices(data.devices as SquareDeviceRow[]);
                 }
+                if (data && Array.isArray(data.device_codes)) {
+                  setSquareCodes(data.device_codes as SquareCodeRow[]);
+                }
               }}
             >
               Refresh devices
@@ -2642,6 +2654,16 @@ export default function AdminPanel() {
                 <p key={d.id} className="ops-muted">
                   {d.name ?? "Square device"} — {d.product_type ?? "?"} —{" "}
                   {d.status ?? "?"} — {d.id}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          {squareCodes.length > 0 ? (
+            <div className="ops-field">
+              {squareCodes.map((c) => (
+                <p key={c.id} className="ops-muted">
+                  code {c.code ?? "?"} — {c.status ?? "?"} —{" "}
+                  {c.device_id ?? "not used by a Terminal yet"}
                 </p>
               ))}
             </div>
