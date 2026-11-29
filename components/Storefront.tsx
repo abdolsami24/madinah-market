@@ -1020,6 +1020,131 @@ export default function Storefront({
   const visibleByCat = (cat: string) =>
     menu.filter((m) => m.category === cat && matches(m));
 
+  // ---- category navigation: one stacked menu, rail = jump links --------
+  // Lovable layout (owner, 2026-11-28): the menu ALWAYS renders every
+  // category stacked with its heading (the old "All dishes" rendering is
+  // now the only browsing mode). The rail — the desktop sidebar and the
+  // mobile chips are the same buttons — jumps to a section instead of
+  // filtering to it, and a scroll-spy keeps the pill highlighted on the
+  // section in view. activeCat is only the highlighted pill now, never
+  // a filter.
+  const catSlug = (c: string) =>
+    c.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const catSectionId = (c: string) => `cat-${catSlug(c)}`;
+  const pendingJumpRef = useRef<string | null>(null);
+  // While a programmatic jump's smooth scroll is travelling, the spy
+  // would otherwise fight it and land on an in-between category.
+  const spyHoldRef = useRef(0);
+
+  const scrollToCat = (cat: string) => {
+    spyHoldRef.current = Date.now() + 1000;
+    if (cat === "All") {
+      document
+        .getElementById("menu-top")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    const section = document.getElementById(catSectionId(cat));
+    // The heading carries the --header-clear scroll-margin, so the
+    // section lands clear of the sticky header.
+    const target = section?.querySelector(".category-title") ?? section;
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const jumpToCat = (cat: string) => {
+    setActiveCat(cat);
+    try {
+      window.history.replaceState(
+        null,
+        "",
+        cat === "All"
+          ? window.location.pathname + window.location.search
+          : `#${catSlug(cat)}`,
+      );
+    } catch {
+      /* the URL hash is a nicety, never a blocker */
+    }
+    if (searching) {
+      // While searching, the stack is replaced by the results list —
+      // clear the query first; the effect below performs the jump once
+      // the stacked sections are back in the DOM.
+      pendingJumpRef.current = cat;
+      setQuery("");
+      return;
+    }
+    scrollToCat(cat);
+  };
+
+  // When a search clears (by hand or via a rail jump) the stacked menu
+  // returns: land on the pending jump target, or the top of the menu.
+  const prevSearchingRef = useRef(searching);
+  useEffect(() => {
+    const wasSearching = prevSearchingRef.current;
+    prevSearchingRef.current = searching;
+    if (!wasSearching || searching) return;
+    const target = pendingJumpRef.current ?? "All";
+    pendingJumpRef.current = null;
+    if (target === "All") setActiveCat("All");
+    const raf = requestAnimationFrame(() => scrollToCat(target));
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searching]);
+
+  // Deep link: /menu#sandwiches (or ?cat=Sandwiches) lands scrolled to
+  // that section once the stack has rendered.
+  useEffect(() => {
+    const fromHash = window.location.hash.replace(/^#/, "");
+    const fromParam = new URLSearchParams(window.location.search).get("cat");
+    const wanted = fromHash || (fromParam ? catSlug(fromParam) : "");
+    if (!wanted) return;
+    const cat = categories.find((c) => catSlug(c) === wanted);
+    if (!cat) return;
+    setActiveCat(cat);
+    const t = setTimeout(() => scrollToCat(cat), 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Scroll-spy: the active pill is the last category whose heading has
+  // scrolled past the sticky-header line; above the first heading it is
+  // "All dishes". A scroll handler (rAF-throttled) — deterministic at
+  // the top and bottom of the stack, where an IntersectionObserver
+  // band can miss short first/last sections. Inert while searching.
+  useEffect(() => {
+    if (searching) return;
+    let raf = 0;
+    const compute = () => {
+      raf = 0;
+      if (Date.now() < spyHoldRef.current) return;
+      const rootStyle = getComputedStyle(document.documentElement);
+      const rootFont = parseFloat(rootStyle.fontSize) || 16;
+      const clearVar = rootStyle.getPropertyValue("--header-clear").trim();
+      const clearPx = clearVar.endsWith("rem")
+        ? parseFloat(clearVar) * rootFont
+        : parseFloat(clearVar) || 128;
+      let current = "All";
+      for (const c of categories) {
+        const section = document.getElementById(catSectionId(c));
+        const heading = section?.querySelector(".category-title") ?? section;
+        if (heading && heading.getBoundingClientRect().top <= clearPx + 4) {
+          current = c;
+        }
+      }
+      setActiveCat((prev) => (prev === current ? prev : current));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(compute);
+    };
+    compute();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [searching, categories]);
+
   function renderCard(m: MenuItem) {
     const soldOut = unavailableSet.has(m.id);
     const hasOptions = (m.option_groups?.length ?? 0) > 0;
@@ -1044,7 +1169,6 @@ export default function Storefront({
         <div className="card-body">
           <h3>{m.name}</h3>
           <p>{m.description}</p>
-          {hasOptions && <p className="has-options">✦ Has add-ons &amp; options</p>}
           <div className="price-row">
             <span className="price">
               {hasOptions && <span className="from">from </span>}
@@ -1342,7 +1466,7 @@ export default function Storefront({
             <button
               type="button"
               className={activeCat === "All" ? "active" : ""}
-              onClick={() => setActiveCat("All")}
+              onClick={() => jumpToCat("All")}
             >
               All dishes
             </button>
@@ -1351,7 +1475,7 @@ export default function Storefront({
                 key={c}
                 type="button"
                 className={activeCat === c ? "active" : ""}
-                onClick={() => setActiveCat(c)}
+                onClick={() => jumpToCat(c)}
               >
                 {c}
               </button>
@@ -1386,14 +1510,13 @@ export default function Storefront({
                   <p>No dishes match — try another word, or browse the categories.</p>
                 )}
               </section>
-            ) : activeCat !== "All" ? (
-              <section>
-                <h2 className="category-title">{activeCat}</h2>
-                <div className="menu-grid">{visibleByCat(activeCat).map(renderCard)}</div>
-              </section>
             ) : (
               categories.map((category) => (
-                <section key={category}>
+                <section
+                  key={category}
+                  id={catSectionId(category)}
+                  data-cat={category}
+                >
                   <h2 className="category-title">{category}</h2>
                   <div className="menu-grid">{visibleByCat(category).map(renderCard)}</div>
                 </section>
