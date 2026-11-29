@@ -1401,6 +1401,61 @@ export default function Storefront({
               ))
             )}
           </div>
+
+          {/* Lovable port round 2: always-visible bag panel (wide
+              desktop only — CSS hides it below 1200px, where the
+              floating cart bar stays the path). It reads the SAME cart
+              state, line renderer, totals block and checkout opener
+              as the bag step; nothing is recomputed here. */}
+          <aside className="bag-panel" aria-label="Your bag">
+            <div className="bag-panel-head">
+              <h3>Your bag</h3>
+              <span className="bag-panel-count">
+                {itemCount} item{itemCount === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="toggle-row bag-panel-toggle">
+              <button
+                type="button"
+                className={fulfillment === "pickup" ? "active" : ""}
+                disabled={pickupOff}
+                onClick={() => setFulfillment("pickup")}
+              >
+                🏃 Pickup{pickupOff ? " (off)" : ""}
+              </button>
+              <button
+                type="button"
+                className={fulfillment === "delivery" ? "active" : ""}
+                disabled={deliveryOff}
+                onClick={() => setFulfillment("delivery")}
+              >
+                🛵 Delivery{deliveryOff ? " (off)" : ""}
+              </button>
+            </div>
+            {lines.length === 0 ? (
+              <p className="bag-panel-empty">
+                Your bag is empty — add something tasty from the menu.
+              </p>
+            ) : (
+              <>
+                <div className="bag-panel-lines">{renderLines(true)}</div>
+                {breakdownJsx}
+                {orderingClosed ? (
+                  <div className="bag-panel-checkout bag-panel-checkout--static">
+                    🔴 Ordering closed
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="bag-panel-checkout"
+                    onClick={() => openCheckoutRef.current()}
+                  >
+                    Checkout · {formatCents(total)}
+                  </button>
+                )}
+              </>
+            )}
+          </aside>
         </div>
 
         {showCheckout && (

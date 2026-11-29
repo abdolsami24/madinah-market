@@ -77,28 +77,6 @@ export default async function HomePage() {
       )}
 
       <section className="hero-stage">
-        {heroDish && heroPhotoSrc && (
-          heroVideoSrc ? (
-            <video
-              className="hero-photo"
-              poster={heroPhotoSrc}
-              autoPlay
-              muted
-              loop
-              playsInline
-              preload="metadata"
-            >
-              <source src={heroVideoSrc} />
-            </video>
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              className="hero-photo"
-              src={heroPhotoSrc}
-              alt={heroDish.name}
-            />
-          )
-        )}
         <div className="hero-inner">
           <div className="hero-copy">
             <p className="hero-kicker light">Aurora, Colorado · 100% halal</p>
@@ -120,6 +98,35 @@ export default async function HomePage() {
               3126 S Parker Rd, Aurora, CO 80014
             </p>
           </div>
+          {heroDish && heroPhotoSrc && (
+            <div className="hero-media">
+              {heroVideoSrc ? (
+                <video
+                  className="hero-photo"
+                  poster={heroPhotoSrc}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                >
+                  <source src={heroVideoSrc} />
+                </video>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  className="hero-photo"
+                  src={heroPhotoSrc}
+                  alt={heroDish.name}
+                />
+              )}
+            </div>
+          )}
+        </div>
+        <div className="hero-badges">
+          <span className="hero-badge">☪️ 100% Halal</span>
+          <span className="hero-badge">🔥 Fire-Grilled Daily</span>
+          <span className="hero-badge">🏠 Family Owned in Aurora</span>
         </div>
       </section>
 

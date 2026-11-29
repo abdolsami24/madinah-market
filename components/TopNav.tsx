@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CART_EVENT, loadCart, cartItemCount } from "@/lib/cartClient";
-import { PICKUP_HOURS } from "@/lib/hours";
+import { PICKUP_HOURS, denverParts, formatMinutes } from "@/lib/hours";
 
 const LINKS = [
   { href: "/", label: "Home" },
@@ -41,6 +41,31 @@ export default function TopNav() {
   const [count, setCount] = useState(0);
   const [subtotalCents, setSubtotalCents] = useState(0);
   const [open, setOpen] = useState(false);
+  // Open-now status for the header (Lovable port round 2): computed
+  // from the same PICKUP_HOURS windows the info bar prints, in Denver
+  // time, refreshed every minute. Null until the first client compute
+  // so server and first client render agree.
+  const [openStatus, setOpenStatus] = useState<{
+    isOpen: boolean;
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const compute = () => {
+      const parts = denverParts(new Date());
+      const win = PICKUP_HOURS[parts.dayIndex];
+      const isOpen = parts.minutes >= win.open && parts.minutes < win.close;
+      setOpenStatus({
+        isOpen,
+        text: isOpen
+          ? `Open now · pickup until ${formatMinutes(win.close)}`
+          : `Closed · opens ${formatMinutes(win.open)}`,
+      });
+    };
+    compute();
+    const t = setInterval(compute, 60000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const update = () => {
@@ -85,13 +110,31 @@ export default function TopNav() {
       <header className="site-header">
         <div className="header-inner">
           <Link href="/" className="brand">
-            <h1>
-              Madinah <span className="gold">Market</span>
-            </h1>
-            <span className="brand-sub">Aurora, Colorado · 100% halal</span>
+            <span className="brand-mark" aria-hidden="true">
+              M
+            </span>
+            <span className="brand-text">
+              <h1>
+                Madinah <span className="gold">Market</span>
+              </h1>
+              <span className="brand-sub">Aurora, Colorado · 100% halal</span>
+            </span>
           </Link>
           <span className="halal-badge">100% HALAL</span>
           <span className="header-spacer" />
+          <div className="header-contact">
+            <a className="header-phone" href="tel:+17207630786">
+              📞 720-763-0786
+            </a>
+            {openStatus && (
+              <span
+                className={openStatus.isOpen ? "open-status" : "open-status closed"}
+              >
+                <span className="dot" aria-hidden="true" />
+                {openStatus.text}
+              </span>
+            )}
+          </div>
           {pathname === "/menu" && count > 0 ? (
             <button
               type="button"
@@ -120,6 +163,8 @@ export default function TopNav() {
           >
             {open ? "✕" : "☰"}
           </button>
+        </div>
+        <div className="nav-row">
           <nav className={open ? "main-nav open" : "main-nav"} aria-label="Main">
             {LINKS.map((l) => (
               <Link
