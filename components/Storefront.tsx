@@ -1890,6 +1890,34 @@ export default function Storefront({
             )}
 
             <div className="field">
+              <label>Add a tip (thank you!)</label>
+              <div className="tip-row">
+                {[0, 10, 15, 20].map((pct) => (
+                  <button
+                    type="button"
+                    key={pct}
+                    className={!tipCustom && tipPercent === pct ? "active" : ""}
+                    onClick={() => {
+                      setTipPercent(pct);
+                      setTipCustom("");
+                    }}
+                  >
+                    {pct === 0 ? "No tip" : `${pct}%`}
+                  </button>
+                ))}
+              </div>
+              <input
+                className="tip-custom"
+                type="number"
+                min="0"
+                step="0.5"
+                placeholder="Custom $"
+                value={tipCustom}
+                onChange={(e) => setTipCustom(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
               <label htmlFor="co-first">First name</label>
               <input
                 id="co-first"
@@ -2045,34 +2073,6 @@ export default function Storefront({
                 </div>
               </>
             )}
-
-            <div className="field">
-              <label>Add a tip (thank you!)</label>
-              <div className="tip-row">
-                {[0, 10, 15, 20].map((pct) => (
-                  <button
-                    type="button"
-                    key={pct}
-                    className={!tipCustom && tipPercent === pct ? "active" : ""}
-                    onClick={() => {
-                      setTipPercent(pct);
-                      setTipCustom("");
-                    }}
-                  >
-                    {pct === 0 ? "No tip" : `${pct}%`}
-                  </button>
-                ))}
-              </div>
-              <input
-                className="tip-custom"
-                type="number"
-                min="0"
-                step="0.5"
-                placeholder="Custom $"
-                value={tipCustom}
-                onChange={(e) => setTipCustom(e.target.value)}
-              />
-            </div>
 
             {accountEmail && pointsBalance !== null && (
               <div className="auth-box">
