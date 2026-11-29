@@ -232,7 +232,11 @@ export async function createTerminalCheckout(args: {
           device_id: args.deviceId,
           skip_receipt_screen: true,
           tip_settings: { allow_tipping: false },
-          show_itemized_cart: false,
+          // NOTE: no show_itemized_cart here — Square rejects the
+          // field entirely (even false) unless the checkout carries
+          // a Square order_id, which kiosk checkouts don't (live
+          // 400 BAD_REQUEST, 2026-11-29). Omitting it is the default
+          // "don't show" behavior anyway.
         },
         deadline_duration: "PT2M",
       },
