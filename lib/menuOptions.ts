@@ -45,11 +45,24 @@ interface ImportItem {
 
 const items = (menuImport as { items: ImportItem[] }).items ?? [];
 
+/**
+ * Display order for option groups: the "Meal Deal" group always comes
+ * FIRST (owner's rule, 2026-11-28), every other group keeps its stored
+ * relative order. Applied on the read paths only — stored data and the
+ * admin editor are untouched, and selection validation is name-based,
+ * so reordering is display-only.
+ */
+export function mealDealFirst(groups: OptionGroup[]): OptionGroup[] {
+  const isMealDeal = (g: OptionGroup) =>
+    g.name.trim().toLowerCase().startsWith("meal deal");
+  return [...groups.filter(isMealDeal), ...groups.filter((g) => !isMealDeal(g))];
+}
+
 /** Built-in option groups per menu item id (22 of the 40 dishes). */
 export const OPTION_GROUPS_BY_ID: Record<string, OptionGroup[]> = {};
 for (const it of items) {
   if (it.option_groups && it.option_groups.length > 0) {
-    OPTION_GROUPS_BY_ID[it.id] = it.option_groups.map((g) => ({
+    OPTION_GROUPS_BY_ID[it.id] = mealDealFirst(it.option_groups.map((g) => ({
       name: g.name,
       ...(g.single ? { single: true } : {}),
       choices: g.choices.map((c) => ({
@@ -57,7 +70,7 @@ for (const it of items) {
         price_delta_cents: c.price_delta_cents,
         ...(c.hide_price ? { hide_price: true } : {}),
       })),
-    }));
+    })));
   }
 }
 
@@ -85,7 +98,7 @@ export function sanitizeOptionGroups(raw: unknown): OptionGroup[] | undefined {
       });
     }
   }
-  if (groups.length > 0) return groups;
+  if (groups.length > 0) return mealDealFirst(groups);
   // An explicitly stored EMPTY array means "staff removed every option"
   // (the admin options editor saves [] then) and must NOT fall back to
   // the built-in groups. A non-empty value that sanitizes to nothing is
