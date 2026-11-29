@@ -61,7 +61,10 @@
      scroll-margin of its own) landed half under the header. Every
      sticky top / scroll margin now uses this one variable, sized
      per breakpoint with breathing room. */
-  --header-clear: 9rem;
+  /* Round 4: the header block was tightened (slim nav sub-row,
+     one-line brand), so the sticky stack is ~104px; 8rem keeps
+     breathing room without the old dead gap. */
+  --header-clear: 8rem;
 }
 @media (min-width: 861px) and (max-width: 1100px) {
   :root { --header-clear: 11.5rem; }
@@ -102,7 +105,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   background: var(--terra-deep);
   color: rgba(251, 247, 240, 0.85);
   font-size: 0.82rem;
-  padding: 0.42rem 1rem;
+  padding: 0.32rem 1rem;
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem 1.4rem;
@@ -148,8 +151,9 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 /* Lovable port round 2: round terracotta "M" logo mark.
    Round 3: sized to Lovable's mark (size-9/10 ≈ 40px). */
 .brand-mark {
-  width: 40px;
-  height: 40px;
+  /* Round 4: Lovable's mark is exactly size-9 (36px). */
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: 50%;
   background: var(--terra);
@@ -171,32 +175,37 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .site-header h1 .gold { color: var(--terra); }
 .brand-sub { font-size: 0.8rem; color: var(--muted); font-weight: 500; }
+/* Round 4: Lovable's halal mark is a small, quiet sage pill
+   (its footer pill: bg-sage, text-xs semibold) — the saffron shout
+   is gone; the pill now sits softly beside the wordmark. */
 .halal-badge {
-  background: var(--saffron-pop);
-  color: var(--ink);
-  font-weight: 800;
+  background: var(--sage-bg);
+  color: var(--sage-ink);
+  font-weight: 600;
   border-radius: 999px;
-  padding: 0.28rem 0.75rem;
-  font-size: 0.78rem;
-  letter-spacing: 0.6px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.3px;
   white-space: nowrap;
 }
 @media (max-width: 560px) {
   .halal-badge { display: none; }
 }
 
-/* Lovable port round 2: phone + open-now status on the header's right. */
+/* Lovable port round 2: phone + open-now status on the header's right.
+   Round 4: Lovable's header carries both on ONE row (gap-5,
+   text-sm) — the stacked two-line block is gone. */
 .header-contact {
   margin-left: auto;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.12rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 1.25rem;
 }
 .header-phone {
   color: var(--ink);
-  font-weight: 700;
-  font-size: 0.98rem;
+  font-weight: 500;
+  font-size: 0.875rem;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -218,6 +227,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 @media (max-width: 860px) {
   .header-contact { display: none; }
 }
+/* Lovable shows the open-status only on wide screens (lg:flex);
+   the phone number carries the row below that. */
+@media (min-width: 861px) and (max-width: 1100px) {
+  .open-status { display: none; }
+}
 
 .main-nav {
   display: flex;
@@ -237,17 +251,20 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .main-nav a:hover { background: var(--tan); }
 .main-nav a.active { background: var(--terra-wash); color: var(--terra); }
 .bag-btn {
+  /* Round 4: Lovable's header CTA is a plain "Order Now" pill —
+     px-5 py-2, text-sm semibold, warm shadow. The bag count/total
+     live in the bag panel and the floating bar, not here. */
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
   background: var(--terra);
   color: #FFFEFA;
   border-radius: 999px;
-  padding: 0 1.05rem;
-  height: 44px;
+  padding: 0 1.25rem;
+  height: 38px;
   text-decoration: none;
-  font-weight: 700;
-  font-size: 0.95rem;
+  font-weight: 600;
+  font-size: 0.875rem;
   white-space: nowrap;
   box-shadow: var(--shadow-warm);
   /* Round 2: .header-contact carries the margin-left:auto push. */
@@ -298,10 +315,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .nav-row .main-nav {
   max-width: 1264px;
   margin: 0 auto;
-  padding: 0.35rem 1.25rem;
+  /* Round 4: tightened so the whole sticky header block slims down. */
+  padding: 0.22rem 1.25rem;
   flex: none;
 }
-.nav-row .main-nav a { font-size: 0.9rem; padding: 0.4rem 0.8rem; }
+.nav-row .main-nav a { font-size: 0.875rem; padding: 0.3rem 0.75rem; }
 @media (min-width: 960px) {
   .nav-row .main-nav { padding-left: 2.5rem; padding-right: 2.5rem; }
 }
@@ -369,13 +387,14 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .btn-stage:hover { background: var(--tan); }
 .hero-cta {
+  /* Round 4: Lovable's hero buttons are px-7 py-3.5 (28px / 14px). */
   display: inline-block;
   background: var(--terra);
   color: #fff;
   text-decoration: none;
   font-weight: 700;
   border-radius: 999px;
-  padding: 0.65rem 1.4rem;
+  padding: 0.875rem 1.75rem;
 }
 .hero-cta.small { padding: 0.5rem 1.1rem; font-size: 0.92rem; }
 
@@ -385,14 +404,18 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .hero-inner {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 2.2rem 1.25rem 1.4rem;
+  /* Round 4: bottom padding grows a touch so the overhanging
+     price card (-1.25rem) never crowds the badges strip. */
+  padding: 2.2rem 1.25rem 1.75rem;
   display: grid;
   grid-template-columns: 1fr;
   gap: 1.8rem;
   align-items: center;
 }
 @media (min-width: 960px) {
-  .hero-inner { grid-template-columns: 1fr 1fr; gap: 2.5rem; padding: 3.5rem 2.5rem 2rem; }
+  /* Round 4: Lovable's hero grid is 1fr / 1.1fr with pt-16 (64px)
+     and pb-10 (40px). */
+  .hero-inner { grid-template-columns: 1fr 1.1fr; gap: 2.5rem; padding: 4rem 2.5rem 2.5rem; }
 }
 .hero-kicker {
   /* Round 3: Lovable's hero eyebrow is a sage pill, not a text line. */
@@ -401,8 +424,9 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   background: var(--sage-bg);
   color: var(--sage-ink);
   border-radius: 999px;
-  padding: 0.42rem 0.95rem;
-  font-size: 0.88rem;
+  /* Round 4: Lovable's kicker pill is px-4 py-1.5, text-sm. */
+  padding: 0.375rem 1rem;
+  font-size: 0.875rem;
   font-weight: 600;
   margin: 0 0 0.5rem;
 }
@@ -411,22 +435,25 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   margin: 0;
   color: var(--ink);
   font-size: 2.9rem;
-  line-height: 1.04;
+  /* Round 4: Lovable's headline runs leading-[1.02], up to
+     text-7xl (4.5rem) on desktop. */
+  line-height: 1.02;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 @media (min-width: 960px) {
-  .hero-copy h2 { font-size: 4.2rem; }
+  .hero-copy h2 { font-size: 4.5rem; }
 }
 .hero-accent { color: var(--terra); }
 .hero-sub {
   color: var(--ink-soft);
   font-size: 1.12rem;
   line-height: 1.5;
-  margin: 1rem 0 0;
-  max-width: 520px;
+  /* Round 4: Lovable's sub copy is mt-6 over max-w-md (28rem). */
+  margin: 1.5rem 0 0;
+  max-width: 28rem;
 }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 1.5rem; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 2rem; }
 .hero-meta {
   margin: 1.4rem 0 0;
   color: var(--muted);
@@ -458,12 +485,15 @@ h1, h2, h3 { letter-spacing: -0.02em; }
    signature-dish price card. */
 .hero-media { min-width: 0; position: relative; }
 .hero-price-card {
+  /* Round 4: Lovable's price card overhangs the media —
+     left-6 (24px), -bottom-5 (20px below), px-5 py-3. The hero
+     inner's bottom padding leaves room so nothing clips. */
   position: absolute;
-  left: 1rem;
-  bottom: 1rem;
+  left: 1.5rem;
+  bottom: -1.25rem;
   background: var(--surface);
   border-radius: 16px;
-  padding: 0.65rem 1.05rem;
+  padding: 0.75rem 1.25rem;
   box-shadow: var(--shadow-warm);
   display: flex;
   flex-direction: column;
@@ -537,15 +567,18 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .section-head h2 {
   margin: 0;
-  /* Round 3: Lovable section heads are Fraunces text-4xl semibold. */
-  font-size: 2rem;
+  /* Round 3: Lovable section heads are Fraunces text-4xl semibold.
+     Round 4: text-4xl is 2.25rem — the exact size. */
+  font-size: 2.25rem;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 .section-head a { font-weight: 700; text-decoration: none; white-space: nowrap; }
 
 .category-title {
-  margin: 2.6rem 0 1.1rem;
+  /* Round 4: Lovable spaces category blocks with space-y-14 and
+     an mb-5 (1.25rem) heading gap. */
+  margin: 3.25rem 0 1.25rem;
   /* Round 3: Lovable category heads are Fraunces text-2xl semibold,
      and they carry the shared header clearance so a scrolled-to
      heading never tucks under the sticky header (the clipped
@@ -556,6 +589,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   color: var(--ink);
   scroll-margin-top: var(--header-clear);
 }
+.menu-main section:first-of-type .category-title { margin-top: 1.25rem; }
 
 /* "How would you like it?" service cards */
 .how-grid {
@@ -643,27 +677,32 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 
 /* ============================ PROMOTIONS / DEALS ============================ */
 
-/* Deal cards: saffron wash with a saffron tag disc. */
+/* Deal cards: saffron wash with a saffron tag disc.
+   Round 4: this box was the "dead tan band" on /menu — a text-only
+   promo (e.g. free delivery) stretched across a wide, tall, mostly
+   empty rounded box. It is now a slim one-row strip: small thumb,
+   one-line title, tight padding, so it reads as a notice, not a
+   void. */
 .promo-box {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
   max-width: 1200px;
-  margin: 1rem auto 0;
-  padding: 1.25rem 1.4rem;
+  margin: 0.75rem auto 0;
+  padding: 0.6rem 1.1rem;
   background: var(--tan);
-  border-radius: 24px;
+  border-radius: 16px;
   color: var(--ink);
 }
 .promo-box img {
-  width: 92px;
-  height: 92px;
-  border-radius: 16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
   object-fit: cover;
   flex: none;
 }
-.promo-text { display: flex; flex-direction: column; gap: 0.2rem; }
-.promo-text strong { font-size: 1.12rem; font-weight: 700; letter-spacing: -0.01em; }
+.promo-text { display: flex; flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.6rem; min-width: 0; }
+.promo-text strong { font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
 .promo-dish { font-weight: 600; color: var(--terra); }
 .promo-box.big { margin-top: 1rem; }
 
@@ -742,15 +781,22 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .price-row { display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; gap: 0.5rem; }
 .price { font-size: 1.02rem; font-weight: 700; color: var(--terra); font-variant-numeric: tabular-nums; }
 .price .from { font-size: 0.82rem; font-weight: 400; color: var(--muted); }
-/* Round 3 (menu cards): Lovable's price is charcoal semibold, with
-   the "from" caption small and muted above it. Homepage cards keep
-   the terracotta price, like Lovable's popular-dish row. */
+/* Round 3 (menu cards): Lovable's price is charcoal semibold.
+   Homepage cards keep the terracotta price, like Lovable's
+   popular-dish row.
+   Round 4: Lovable's price sits on ONE line (text-base semibold);
+   the stacked "from" caption added ~17px to every card's height,
+   so it now runs inline before the price, small and muted. */
 .menu-layout .price {
   color: var(--ink);
   font-weight: 600;
+  font-size: 1rem;
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.3rem;
   line-height: 1.2;
+  min-width: 0;
 }
 .menu-layout .price .from { font-size: 0.72rem; font-weight: 500; }
 .add-btn {
@@ -828,13 +874,18 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   flex: none;
 }
 
-/* Menu layout: sidebar + main */
+/* Menu layout: sidebar + main.
+   Round 4: Lovable's order grid is 200px / minmax(0,1fr) [/ 340px]
+   with gap-8 (2rem). The minmax(0,1fr) matters: a plain 1fr is
+   minmax(auto,1fr), whose auto minimum let card content force the
+   center column wider than its share — the right-edge clipping
+   the owner photographed. */
 .menu-layout {
   display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 1.6rem;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 2rem;
   align-items: start;
-  margin-top: 1.2rem;
+  margin-top: 1.5rem;
 }
 .menu-sidebar {
   position: sticky;
@@ -842,7 +893,8 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   top: var(--header-clear);
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  /* Round 4: Lovable's rail stacks with space-y-1 (0.25rem). */
+  gap: 0.25rem;
   /* Round 3: Lovable's rail is unboxed — plain text rows on the
      canvas, the active category a solid terracotta pill. */
   background: transparent;
@@ -856,11 +908,11 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   background: transparent;
   border: none;
   border-radius: 12px;
-  padding: 0.6rem 0.85rem;
+  /* Round 4: Lovable's rail links are px-4 py-2.5, text-sm medium. */
+  padding: 0.625rem 1rem;
   font-weight: 500;
-  font-size: 0.92rem;
+  font-size: 0.875rem;
   color: var(--muted);
-  min-height: 42px;
 }
 .menu-sidebar > button:hover { background: var(--tan); color: var(--ink); }
 .menu-sidebar > button.active { background: var(--terra); color: #FFFEFA; font-weight: 600; }
@@ -918,18 +970,33 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
    stacked card too.
    Round 3 — the photo becomes Lovable's inset: the card carries
    12px padding and the photo is a 112px rounded-2xl (16px) square
-   inside it instead of a full-bleed edge. */
+   inside it instead of a full-bleed edge.
+   Round 4 — rebuilt value-for-value from Lovable's card source
+   (article: flex gap-4 rounded-3xl border bg-card p-3; img:
+   size-28 rounded-2xl; body: flex min-w-0 flex-1 flex-col; h4:
+   font-semibold leading-snug; desc: mt-1 line-clamp-2 text-sm;
+   foot: mt-auto pt-2). Two round-3 mistakes are corrected: the
+   photo wrapper used align-self:stretch with an absolutely
+   positioned img, so the photo stretched to the full height of a
+   ~230px card (Lovable's is a FIXED 112px square, in flow), and
+   neither the card nor its body could shrink (no min-width:0), so
+   the description and the Add pill clipped at the card's right
+   edge. Card height is now driven by content alone: 12px padding
+   + title/desc/options + the mt-auto price row ≈ 150px, with the
+   112px photo + 24px padding setting a 136px floor. */
 @media (min-width: 900px) {
-  .menu-layout .menu-grid { grid-template-columns: repeat(2, 1fr); }
+  .menu-layout .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
   .menu-layout .card {
     flex-direction: row;
     padding: 0.75rem;
     gap: 1rem;
+    min-width: 0;
   }
   .menu-layout .card-photo {
     width: 112px;
+    height: 112px;
     flex: none;
-    align-self: stretch;
+    align-self: flex-start;
     border-radius: 16px;
     overflow: hidden;
   }
@@ -940,7 +1007,46 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     height: 100%;
     object-fit: cover;
   }
-  .menu-layout .card-body { padding: 0.15rem 0.1rem 0.15rem 0; }
+  .menu-layout .card-body {
+    padding: 0;
+    min-width: 0;
+    gap: 0;
+  }
+  .menu-layout .card-body h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .menu-layout .card-body > p:not(.has-options) {
+    /* Lovable: mt-1, text-sm, line-clamp-2 (the clamp itself is
+       on the base .card-body p rule). */
+    font-size: 0.875rem;
+    margin-top: 0.25rem;
+    flex: none;
+  }
+  .menu-layout .has-options {
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .menu-layout .price-row {
+    margin-top: auto;
+    padding-top: 0.5rem;
+    min-width: 0;
+  }
+  .menu-layout .add-btn {
+    /* Lovable: px-3 py-1.5, text-sm semibold, never shrinks. */
+    height: auto;
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    flex-shrink: 0;
+  }
+  .menu-layout .qty-controls { flex-shrink: 0; }
+  .menu-layout .card .qty-controls button { width: 28px; height: 28px; }
+  .menu-layout .soldout-badge { flex-shrink: 0; }
 }
 
 /* Lovable port round 2 — always-visible bag panel (wide desktop).
@@ -950,11 +1056,13 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
    only. */
 .bag-panel { display: none; }
 @media (min-width: 1200px) {
-  .menu-layout { grid-template-columns: 220px 1fr 300px; }
+  /* Round 4: Lovable's columns — 200px rail, 340px bag, gap-8. */
+  .menu-layout { grid-template-columns: 200px minmax(0, 1fr) 340px; }
   .bag-panel {
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
+    /* Lovable stacks the panel blocks with mt-4 (1rem) rhythm. */
+    gap: 1rem;
     position: sticky;
     top: var(--header-clear);
     background: var(--surface);
@@ -994,34 +1102,88 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     border: none;
     background: transparent;
     border-radius: 999px;
+    /* Lovable: py-2, text-sm font-medium in a p-1 track. */
     padding: 0.5rem 0.25rem;
-    font-size: 0.92rem;
-    font-weight: 600;
+    font-size: 0.875rem;
+    font-weight: 500;
     color: var(--muted);
     cursor: pointer;
   }
   .bag-panel .bag-toggle button.active {
     background: var(--surface);
     color: var(--ink);
-    font-weight: 700;
+    font-weight: 600;
     box-shadow: 0 1px 3px rgba(90, 60, 30, 0.18);
   }
   .bag-panel .bag-toggle button:disabled { opacity: 0.45; cursor: not-allowed; }
-  .bag-panel-lines { display: flex; flex-direction: column; gap: 0.6rem; }
+  /* Lovable stacks bag lines with space-y-3 (0.75rem). */
+  .bag-panel-lines { display: flex; flex-direction: column; gap: 0.75rem; }
   /* Round 3: each bag line sits in Lovable's soft cream inset box.
      Scoped to the panel — the checkout bag step renders the same
-     markup with its established ruled rows. */
+     markup with its established ruled rows.
+     Round 4: the box takes Bag.tsx's exact values — rounded-2xl
+     (16px), bg-background (the page canvas, against the panel's
+     card surface), p-3 (0.75rem) — and Lovable's lines carry NO
+     photo thumb, so the shared renderer's thumb is hidden here
+     only; the checkout bag step keeps it. */
   .bag-panel .cart-line-wrap {
-    background: #FAF3E6;
+    background: var(--canvas);
     border-bottom: none;
-    border-radius: 12px;
-    padding: 0.7rem 0.75rem;
+    border-radius: 16px;
+    padding: 0.75rem;
   }
-  .bag-panel .line-photo { width: 44px; height: 44px; border-radius: 10px; }
-  .bag-panel .breakdown { margin-top: 0.2rem; }
-  .bag-panel .breakdown .row { font-size: 0.92rem; }
+  .bag-panel .line-photo { display: none; }
+  .bag-panel .cart-line {
+    padding: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .bag-panel .cart-line > span:last-child { font-variant-numeric: tabular-nums; }
+  .bag-panel .line-options {
+    /* Lovable joins a line's options on one muted text-xs line. */
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: 0.45rem;
+    padding-left: 0;
+    font-size: 0.75rem;
+    margin-top: 0.15rem;
+  }
+  .bag-panel .line-note { padding-left: 0; font-size: 0.8rem; margin-top: 0.15rem; }
+  .bag-panel .line-controls { padding-left: 0; margin-top: 0.5rem; gap: 0.7rem; }
+  /* Lovable's Stepper (small): ONE bordered pill on the page
+     background — 28px borderless buttons, a min-24px semibold
+     tabular value. Panel scope only; the bag step's steppers
+     keep their established outline circles. */
+  .bag-panel .qty-controls {
+    gap: 0.1rem;
+    border: 1px solid var(--line-warm);
+    border-radius: 999px;
+    background: var(--canvas);
+    padding: 2px;
+  }
+  .bag-panel .qty-controls.small button {
+    width: 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  .bag-panel .qty-controls button:hover { background: var(--tan); }
+  .bag-panel .qty-controls .count {
+    min-width: 1.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Lovable's totals: text-sm rows (space-y-1.5) under a border-t
+     with pt-4; the grand row is text-base semibold. */
+  .bag-panel .breakdown { margin-top: 0; padding-top: 1rem; }
+  .bag-panel .breakdown .row { font-size: 0.875rem; padding: 0.19rem 0; }
   .bag-panel .breakdown .row span:first-child { color: var(--muted); }
-  .bag-panel .breakdown .row.grand { font-size: 1.05rem; font-weight: 700; }
+  .bag-panel .breakdown .row.grand { font-size: 1rem; font-weight: 600; }
   .bag-panel .breakdown .row.grand span:first-child { color: var(--ink); }
   .bag-panel-empty {
     margin: 0;
@@ -1029,18 +1191,21 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     line-height: 1.5;
     border: 1.5px dashed var(--line-warm);
     border-radius: 16px;
-    padding: 1.6rem 1rem;
+    /* Lovable's empty state pads py-10. */
+    padding: 2.5rem 1rem;
     text-align: center;
+    font-size: 0.875rem;
   }
   .bag-panel-checkout {
     background: var(--terra);
     color: #FFFEFA;
     border: none;
     border-radius: 999px;
-    min-height: 52px;
+    /* Lovable: py-4 with text-base — a 56px-tall pill. */
+    min-height: 56px;
     width: 100%;
-    font-weight: 700;
-    font-size: 1.02rem;
+    font-weight: 600;
+    font-size: 1rem;
     font-variant-numeric: tabular-nums;
     box-shadow: var(--shadow-warm);
   }
@@ -1088,6 +1253,12 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
    leftover) is gone — the bar sits at the same 0.9rem on every screen,
    and a .cartbar-spacer keeps page content clear of it. */
 .cart-bar button:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Round 4: at ≥1200px the always-visible bag panel IS the bag —
+   the floating bar (and its spacer) would only duplicate it, so
+   both stand down there. Below 1200px nothing changes. */
+@media (min-width: 1200px) {
+  .cart-bar, .cartbar-spacer { display: none; }
+}
 .cartbar-spacer { height: 6rem; }
 #checkout, #menu-top { scroll-margin-top: var(--header-clear); }
 /* Bars follow-up 2026-11-22: while the checkout panel is open it is
@@ -1457,9 +1628,12 @@ button.bag-btn { border: none; cursor: pointer; font-family: inherit; }
   background: var(--surface);
   color: var(--ink-soft);
   border-top: 1px solid var(--line-warm);
-  padding: 3rem 1.25rem 6.5rem;
-  font-size: 0.9rem;
-  margin-top: 3.5rem;
+  /* Round 4: Lovable's footer is mt-24 (6rem) with py-14 (3.5rem)
+     and text-sm copy. The deep bottom padding stays — the mobile
+     bag bar needs the clearance (Lovable does pb-28 the same way). */
+  padding: 3.5rem 1.25rem 6.5rem;
+  font-size: 0.875rem;
+  margin-top: 6rem;
   line-height: 1.55;
 }
 @media (min-width: 960px) {
@@ -1516,7 +1690,8 @@ a.footer-line:hover { color: var(--terra); }
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
-  min-height: 9rem;
+  /* Round 4: Lovable's map tile is h-44 (11rem). */
+  min-height: 11rem;
   border: 1px solid var(--line-warm);
   border-radius: 24px;
   background: var(--tan);
@@ -1528,9 +1703,10 @@ a.footer-line:hover { color: var(--terra); }
 .footer-map-pin { font-size: 1.8rem; line-height: 1; }
 .footer-legal {
   max-width: 1200px;
-  margin: 2.2rem auto 0;
+  /* Round 4: Lovable's legal line sits py-5 under its border. */
+  margin: 3rem auto 0;
   border-top: 1px solid var(--line-warm);
-  padding-top: 1.2rem;
+  padding-top: 1.25rem;
   text-align: center;
   font-size: 0.78rem;
   color: var(--muted);

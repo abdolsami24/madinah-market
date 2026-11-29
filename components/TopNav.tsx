@@ -117,14 +117,13 @@ export default function TopNav() {
               <h1>
                 Madinah <span className="gold">Market</span>
               </h1>
-              <span className="brand-sub">Aurora, Colorado · 100% halal</span>
             </span>
           </Link>
-          <span className="halal-badge">100% HALAL</span>
+          <span className="halal-badge">100% Halal</span>
           <span className="header-spacer" />
           <div className="header-contact">
             <a className="header-phone" href="tel:+17207630786">
-              📞 720-763-0786
+              720-763-0786
             </a>
             {openStatus && (
               <span
@@ -143,15 +142,11 @@ export default function TopNav() {
                 window.dispatchEvent(new CustomEvent("mm:open-checkout"))
               }
             >
-              🛒 Cart · {count}
-              {subtotalCents > 0 ? ` · $${(subtotalCents / 100).toFixed(2)}` : ""}
+              Order Now
             </button>
           ) : (
             <Link href="/menu" className="bag-btn">
-              🛒{" "}
-              {count > 0
-                ? `Cart · ${count}${subtotalCents > 0 ? ` · $${(subtotalCents / 100).toFixed(2)}` : ""}`
-                : "Order now"}
+              Order Now
             </Link>
           )}
           <button
