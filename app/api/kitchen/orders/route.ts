@@ -7,6 +7,7 @@
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
 import { feedKitchenStatus } from "@/lib/kitchenStatus";
+import { sweepAutoReady } from "@/lib/autoReady";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,10 @@ export async function GET(req: Request) {
   if (!user) {
     return NextResponse.json({ error: "Kitchen login required." }, { status: 401 });
   }
+  // Auto-ready sweep (2026-11-30): complete 5-minute-old ASAP orders
+  // before the feed is built, so the board reflects the completion in
+  // this very response. Fail-soft inside.
+  await sweepAutoReady();
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
   const startIso = startOfDay.toISOString();
