@@ -1,5 +1,5 @@
 {
-  "background_color": "#ffffff",
+  "background_color": "#FBF7F0",
   "description": "Madinah Market \u2014 Aurora, Colorado \u00b7 100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery in Aurora, CO.",
   "display": "standalone",
   "icons": [
@@ -26,5 +26,5 @@
   "scope": "/",
   "short_name": "Madinah",
   "start_url": "/",
-  "theme_color": "#0f2b4c"
+  "theme_color": "#B85C38"
 }
