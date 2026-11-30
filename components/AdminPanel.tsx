@@ -134,6 +134,8 @@ interface PanelOrder {
   user_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
+  /** Twilio A2P consent saved at checkout — texts go out only when true. */
+  sms_consent?: boolean | null;
   items_json: PanelOrderLine[];
   subtotal_cents: number;
   discount_cents: number;
@@ -1000,6 +1002,12 @@ export default function AdminPanel() {
                   <strong>{selectedOrder.customer_name ?? "—"}</strong>
                   <span>Phone</span>
                   <strong>{selectedOrder.customer_phone ?? "—"}</strong>
+                  <span>Text updates</span>
+                  <strong>
+                    {selectedOrder.sms_consent === true
+                      ? "Agreed — texts allowed"
+                      : "Not agreed — no texts sent"}
+                  </strong>
                   <span>Fulfillment</span>
                   <strong>
                     {selectedOrder.fulfillment === "curbside"
