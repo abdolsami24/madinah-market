@@ -16,6 +16,18 @@ export function twilioConfigured(): boolean {
   );
 }
 
+// The approved A2P 10DLC campaign lives on the "madinah market"
+// Messaging Service, so sends go out THROUGH the service
+// (MessagingServiceSid) rather than from the raw number: carriers
+// check the campaign association via the service, and direct
+// From-number sends were still being filtered after campaign
+// approval (retest 2026-11-30). The SID is an identifier, not a
+// secret. TWILIO_MESSAGING_SERVICE_SID in Vercel overrides it; if
+// neither is set we fall back to the plain From number.
+const MESSAGING_SERVICE_SID =
+  process.env.TWILIO_MESSAGING_SERVICE_SID ||
+  "MGdd6a7a71aa7f0dc5d21d4872efb50a7b";
+
 export async function sendSms(to: string, body: string): Promise<boolean> {
   if (!twilioConfigured()) return false;
   const phone = normalizePhone(to ?? "");
@@ -26,6 +38,15 @@ export async function sendSms(to: string, body: string): Promise<boolean> {
       `${sid}:${process.env.TWILIO_AUTH_TOKEN!}`,
       "utf8"
     ).toString("base64");
+    const params: Record<string, string> = {
+      To: phone,
+      Body: body.slice(0, 1500),
+    };
+    if (MESSAGING_SERVICE_SID) {
+      params.MessagingServiceSid = MESSAGING_SERVICE_SID;
+    } else {
+      params.From = process.env.TWILIO_PHONE_NUMBER!;
+    }
     const res = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
       {
@@ -34,11 +55,7 @@ export async function sendSms(to: string, body: string): Promise<boolean> {
           Authorization: `Basic ${auth}`,
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams({
-          To: phone,
-          From: process.env.TWILIO_PHONE_NUMBER!,
-          Body: body.slice(0, 1500),
-        }).toString(),
+        body: new URLSearchParams(params).toString(),
       }
     );
     if (!res.ok) {
