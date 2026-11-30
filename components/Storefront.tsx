@@ -1945,50 +1945,6 @@ export default function Storefront({
                 inputMode="tel"
               />
             </div>
-            <div className="field">
-              <label
-                htmlFor="co-sms"
-                style={{
-                  display: "flex",
-                  gap: "0.5rem",
-                  alignItems: "flex-start",
-                  fontWeight: 400,
-                }}
-              >
-                <input
-                  id="co-sms"
-                  type="checkbox"
-                  checked={smsConsent}
-                  onChange={(e) => setSmsConsent(e.target.checked)}
-                  style={{ marginTop: "0.2rem" }}
-                />
-                <span>
-                  <strong>Optional:</strong> Text me updates about my order
-                  (confirmation, ready-for-pickup, and delivery updates).
-                </span>
-              </label>
-              <p
-                style={{
-                  fontSize: "0.8rem",
-                  opacity: 0.75,
-                  margin: "0.25rem 0 0",
-                  lineHeight: 1.5,
-                }}
-              >
-                Consent is not a condition of purchase — you can order
-                without agreeing to texts. Message frequency varies; msg
-                &amp; data rates may apply. Reply STOP to opt out, HELP for
-                help.{" "}
-                <a href="/privacy" target="_blank" rel="noreferrer">
-                  Privacy Policy
-                </a>{" "}
-                ·{" "}
-                <a href="/terms" target="_blank" rel="noreferrer">
-                  Terms &amp; Conditions
-                </a>
-              </p>
-            </div>
-
             {fulfillment === "delivery" ? (
               <div className="field">
                 <label htmlFor="co-address">Delivery address</label>
@@ -2134,6 +2090,36 @@ export default function Storefront({
                   <span>{formatCents(subtotal)}</span>
                 </button>
               ))}
+            {(checkoutStep === 1 || checkoutStep === 2) && (
+              <div className="sms-consent-card">
+                <label htmlFor="co-sms" className="sms-consent-row">
+                  <input
+                    id="co-sms"
+                    type="checkbox"
+                    checked={smsConsent}
+                    onChange={(e) => setSmsConsent(e.target.checked)}
+                  />
+                  <span>
+                    📱 <strong>Optional:</strong> Text me updates about my
+                    order (confirmation, ready-for-pickup, and delivery
+                    updates).
+                  </span>
+                </label>
+                <p className="sms-consent-legal">
+                  Consent is not a condition of purchase — you can order
+                  without agreeing to texts. Message frequency varies; msg
+                  &amp; data rates may apply. Reply STOP to opt out, HELP for
+                  help.{" "}
+                  <a href="/privacy" target="_blank" rel="noreferrer">
+                    Privacy Policy
+                  </a>{" "}
+                  ·{" "}
+                  <a href="/terms" target="_blank" rel="noreferrer">
+                    Terms &amp; Conditions
+                  </a>
+                </p>
+              </div>
+            )}
             {checkoutStep === 1 &&
               (orderingClosed ? (
                 <div className="sheet-bar sheet-bar--center sheet-bar--static">

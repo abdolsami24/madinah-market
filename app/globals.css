@@ -1458,6 +1458,39 @@ body:has(.checkout-sheet) .success-banner { display: none !important; }
 .sheet-bar--center { justify-content: center; }
 button.sheet-bar:disabled { opacity: 0.55; cursor: not-allowed; }
 .sheet-bar--static { cursor: default; }
+/* SMS consent card — pinned above the step action bar (Details +
+   Review steps) so the opt-in is always visible without scrolling
+   the form; Sami's request 2026-11-30 (the in-form field sat below
+   the fold and customers never saw it). */
+.sms-consent-card {
+  width: 100%;
+  margin: 0.5rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border: 1.5px solid var(--terra);
+  border-radius: 14px;
+  background: #F7E9DF;
+}
+.sms-consent-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.sms-consent-row input {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin-top: 0.05rem;
+  accent-color: var(--terra);
+}
+.sms-consent-legal {
+  font-size: 0.7rem;
+  line-height: 1.45;
+  opacity: 0.75;
+  margin: 0.35rem 0 0;
+}
 .review-summary { margin-bottom: 0.4rem; }
 .review-row {
   display: flex;
