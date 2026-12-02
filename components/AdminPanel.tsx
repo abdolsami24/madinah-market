@@ -2233,8 +2233,9 @@ export default function AdminPanel() {
             <label>Shipday delivery fee (charged to the customer)</label>
             <p className="ops-muted">
               Automatic — priced by distance at the DoorDash Drive rate:
-              $9.75 up to 5 miles, + $0.75 per extra mile, up to 15 miles
-              (set 2026-12-02 to mirror DoorDash's fees exactly). There
+              $9.75 up to 5 miles, + $0.75 per extra mile, up to 10 miles
+              (set 2026-12-02 to mirror DoorDash's fees exactly; 10
+              miles is the range of Shipday's third-party drivers). There
               is no flat fee anymore; the old flat-fee value stays
               stored in settings but is no longer used for pricing.
             </p>
@@ -2321,7 +2322,8 @@ export default function AdminPanel() {
             DoorDash: the customer sees ONE “Delivery fee” line — the DoorDash
             fee plus the extra fee combined; the split stays visible in each
             order's details here in the panel. Shipday: the customer pays the
-            flat Shipday fee above (the Free Delivery promotion can still make
+            automatic distance fee above (the Free Delivery promotion can
+            still make
             it $0), and Shipday bills the restaurant per delivery on its own
             account. House Delivery: the customer pays the tier price for the
             address distance, and your own driver delivers — the ticket prints
