@@ -20,6 +20,7 @@ import {
 } from "./doordash";
 import {
   computeDeliveryMarkupCents,
+  doordashRateCents,
   DOORDASH_MAX_MILES,
   normalizeShipdayFeeCents,
   parseDeliveryProvider,
@@ -48,15 +49,21 @@ export interface DeliverySettings {
   markup_percent: number;
   /**
    * Active delivery provider (provider switch): 'doordash' (default —
-   * Stage 3 behavior) or 'shipday' (flat fee, no quote; dispatch via
-   * lib/shipday.ts). Switching affects NEW paid orders only.
+   * Stage 3 behavior) or 'shipday' (distance-priced at the DoorDash
+   * rate; dispatch via lib/shipday.ts). Switching affects NEW paid
+   * orders only.
    * Since the House Delivery update this is a DERIVED legacy view
    * (the first enabled provider in priority order, mapped back to
    * the two legacy names) kept so older readers stay sane — the
    * three switches below are the real state.
    */
   provider: DeliveryProvider;
-  /** Flat delivery fee charged to the customer in Shipday mode, cents. */
+  /**
+   * Legacy Shipday flat fee, cents. Retired 2026-12-02: Shipday is
+   * now priced by distance at the DoorDash rate (doordashRateCents).
+   * The setting is still loaded/saved so stored values round-trip,
+   * but it no longer prices anything.
+   */
   shipday_fee_cents: number;
   /**
    * House Delivery update (2026-11-23): three independent ON/OFF
@@ -243,7 +250,8 @@ export type QuoteOutcome =
   | { ok: false; error: "not_found" | "far" | "unavailable"; message: string };
 
 /**
- * Stores a locally-priced quote (House tiers / Shipday flat fee) in
+ * Stores a locally-priced quote (House tiers / Shipday distance
+ * rate) in
  * the same delivery_quotes table the DoorDash quotes use, so
  * checkout verifies EVERY provider's fee the same way: re-loaded
  * from the stored row, never from the browser.
@@ -297,9 +305,10 @@ async function storeLocalQuote(input: {
  * Priority (Sami's rule, 2026-11-23): House → DoorDash → Shipday
  * among the ENABLED providers, falling through when a provider
  * cannot serve the address (beyond the House tiers / beyond the
- * DoorDash radius cap). Shipday has no radius — it is the last
- * resort and always prices. When nothing is enabled (or every
- * radius is exceeded with Shipday off), the outcome is 'far'.
+ * radius cap). Shipday is the last resort and prices by distance at
+ * the DoorDash rate (2026-12-02), so it serves up to DoorDash's
+ * 15-mile maximum; beyond that it cannot serve either. When nothing
+ * is enabled (or every radius is exceeded), the outcome is 'far'.
  */
 export async function createDeliveryQuote(input: {
   address: string;
@@ -342,22 +351,29 @@ export async function createDeliveryQuote(input: {
     return createDoorDashStoredQuote(input, settings, miles);
   }
 
-  // 3) Shipday — flat fee, no radius.
+  // 3) Shipday — priced by distance at the DoorDash rate (Sami's
+  // decision, 2026-12-02: mirror the fees DoorDash charges,
+  // exactly), up to DoorDash's 15-mile maximum. Beyond that Shipday
+  // cannot serve either and the outcome below is 'far'.
   if (settings.shipday_enabled) {
-    return storeLocalQuote({
-      providerMode: "shipday",
-      feeCents: settings.shipday_fee_cents,
-      miles,
-      address: input.address,
-      phone: input.phone,
-      name: input.name,
-    });
+    const fee = doordashRateCents(miles);
+    if (fee !== null) {
+      return storeLocalQuote({
+        providerMode: "shipday",
+        feeCents: fee,
+        miles,
+        address: input.address,
+        phone: input.phone,
+        name: input.name,
+      });
+    }
   }
 
   // Nothing enabled can serve this address.
   const limit = Math.max(
     settings.house_enabled ? houseMaxMiles(settings.house_tiers) : 0,
-    settings.doordash_enabled ? maxMiles : 0
+    settings.doordash_enabled ? maxMiles : 0,
+    settings.shipday_enabled ? DOORDASH_MAX_MILES : 0
   );
   return {
     ok: false,

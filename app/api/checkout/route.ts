@@ -21,6 +21,8 @@
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals, computeTipCents } from "@/lib/pricing";
 import { verifyQuoteForCheckout, getDeliverySettings, markupFor } from "@/lib/delivery";
+import { geocodeAddress, milesBetween, restaurantCoords } from "@/lib/geocode";
+import { doordashRateCents } from "@/lib/deliveryPricing";
 import { getFeeSettings } from "@/lib/fees";
 import {
   computeServiceFeeCents,
@@ -126,8 +128,10 @@ export async function POST(req: Request) {
   // verified stored quote fixes both the provider and the fee; the
   // provider is saved on the order so dispatch after payment uses
   // exactly what the customer was charged for.
-  // Legacy fallback: when Shipday is the ONLY enabled provider the
-  // storefront never quotes (flat fee) — that path is unchanged.
+  // Legacy fallback: when Shipday is the ONLY enabled provider and
+  // an older storefront build never quoted, checkout prices the
+  // delivery itself from the address (Shipday is distance-priced
+  // since 2026-12-02 — see the branch below).
   let delivery_fee_cents = 0;
   let delivery_markup_cents = 0;
   let delivery_quote_row_id: string | null = null;
@@ -143,11 +147,23 @@ export async function POST(req: Request) {
         !deliverySettings.house_enabled &&
         !deliverySettings.doordash_enabled
       ) {
-        // Shipday-only (the pre-House provider-switch behavior): no
-        // quote exists — the customer pays the flat Shipday fee; no
-        // radius cap and no delivery minimum apply.
+        // Shipday-only fallback for older storefront builds that
+        // never quote: Shipday is distance-priced at the DoorDash
+        // rate since 2026-12-02, so compute the exact fee from the
+        // address here — never the retired flat fee. Beyond
+        // DoorDash's 15-mile maximum there is no Shipday delivery.
+        const geo = await geocodeAddress(delivery_address);
+        const rc = restaurantCoords();
+        const rate = geo
+          ? doordashRateCents(milesBetween(rc.lat, rc.lng, geo.lat, geo.lng))
+          : null;
+        if (rate === null) {
+          return bad(
+            "That address is outside our delivery area (we deliver within 15 miles). Please choose pickup, or call us at 720-763-0786."
+          );
+        }
         delivery_provider = "shipday";
-        delivery_fee_cents = deliverySettings.shipday_fee_cents;
+        delivery_fee_cents = rate;
         delivery_markup_cents = 0;
         free_delivery = freeDeliveryApplies(subtotal, feeSettings.free_delivery);
       } else {
@@ -179,7 +195,8 @@ export async function POST(req: Request) {
       const mode = check.quote.provider_mode;
       if (mode === "house" || mode === "shipday") {
         // Locally priced providers: the stored quote fee IS the
-        // customer fee (tier price / flat fee); no markup. The
+        // customer fee (House tier price / Shipday distance rate);
+        // no markup. The
         // delivery minimum applies to House exactly as it did to
         // DoorDash; Shipday never had one. Free Delivery zeroes
         // either fee the same way.

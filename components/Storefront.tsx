@@ -533,24 +533,21 @@ export default function Storefront({
     subtotal,
     fees?.service_fee ?? DEFAULT_SERVICE_FEE
   );
-  // Delivery providers: the flat-fee NO-quote path applies ONLY
-  // when Shipday is the single enabled provider. Whenever House
-  // Delivery or DoorDash is also ON, the quote endpoint resolves
-  // the provider (House → DoorDash → Shipday, with radius
-  // fall-through) and stores the fee — checkout then verifies the
-  // stored quote, exactly like the DoorDash flow. Older payloads
-  // (no switch fields) fall back to the legacy single provider.
+  // Delivery providers: EVERY delivery now resolves through the
+  // quote endpoint (House → DoorDash → Shipday, with radius
+  // fall-through) and checkout verifies the stored quote. The old
+  // Shipday-only flat-fee NO-quote path was retired 2026-12-02 when
+  // Shipday became distance-priced at the DoorDash rate (Sami's
+  // decision), so `shipdayMode` is permanently false and every
+  // branch below takes the quote path for every provider.
   const dlSettings = siteState?.settings;
   const enablesKnown =
     !!dlSettings &&
     (dlSettings.delivery_house_enabled !== undefined ||
       dlSettings.delivery_doordash_enabled !== undefined ||
       dlSettings.delivery_shipday_enabled !== undefined);
-  const shipdayMode = enablesKnown
-    ? dlSettings.delivery_shipday_enabled === true &&
-      dlSettings.delivery_house_enabled !== true &&
-      dlSettings.delivery_doordash_enabled !== true
-    : dlSettings?.delivery_provider === "shipday";
+  void enablesKnown;
+  const shipdayMode = false;
   const shipdayFeeCents = Math.max(
     0,
     Math.round(siteState?.settings.shipday_delivery_fee_cents ?? 699)

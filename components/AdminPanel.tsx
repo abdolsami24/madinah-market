@@ -2230,17 +2230,14 @@ export default function AdminPanel() {
             </div>
           )}
           <div className="ops-field">
-            <label htmlFor="dl-shipday-fee">
-              Shipday delivery fee ($, flat — charged to the customer for Shipday deliveries)
-            </label>
-            <input
-              id="dl-shipday-fee"
-              type="number"
-              min="0"
-              step="0.25"
-              value={dlShipdayFee}
-              onChange={(e) => setDlShipdayFee(e.target.value)}
-            />
+            <label>Shipday delivery fee (charged to the customer)</label>
+            <p className="ops-muted">
+              Automatic — priced by distance at the DoorDash Drive rate:
+              $9.75 up to 5 miles, + $0.75 per extra mile, up to 15 miles
+              (set 2026-12-02 to mirror DoorDash's fees exactly). There
+              is no flat fee anymore; the old flat-fee value stays
+              stored in settings but is no longer used for pricing.
+            </p>
           </div>
           <div className="ops-field">
             <label htmlFor="dl-max-miles">Delivery radius (miles, max 15 — DoorDash only)</label>

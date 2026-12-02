@@ -20,14 +20,31 @@ export const DOORDASH_TIP_DISCOUNT_CENTS = 275;
 export const MOCK_MIN_FEE_CENTS = 100;
 
 /**
+ * DoorDash's published Drive rate for a straight-line distance, with
+ * NO tip discount: $9.75 within 5 miles + $0.75 per additional mile,
+ * fractional miles prorated and rounded to the cent. Returns null
+ * beyond the 15-mile maximum. Since 2026-12-02 this is also the rate
+ * Shipday mode charges the customer (Sami's decision: mirror the
+ * fees DoorDash charges, exactly, instead of the old $6.99 flat fee)
+ * — the tip discount does not apply there, because in Shipday mode
+ * the customer's tip goes to the restaurant's own driver, not to
+ * DoorDash.
+ */
+export function doordashRateCents(miles: number): number | null {
+  if (!Number.isFinite(miles) || miles < 0 || miles > DOORDASH_MAX_MILES) return null;
+  const extraMiles = Math.max(0, miles - DOORDASH_BASE_MILES);
+  return DOORDASH_BASE_FEE_CENTS + Math.round(extraMiles * DOORDASH_PER_MILE_CENTS);
+}
+
+/**
  * Mock DoorDash fee for a straight-line distance. Returns null when the
  * distance is beyond DoorDash's 15-mile maximum (no quote possible).
  * Fractional miles beyond 5 are prorated, then rounded to the cent.
  */
 export function mockDeliveryFeeCents(miles: number, tipCents: number): number | null {
-  if (!Number.isFinite(miles) || miles < 0 || miles > DOORDASH_MAX_MILES) return null;
-  const extraMiles = Math.max(0, miles - DOORDASH_BASE_MILES);
-  let fee = DOORDASH_BASE_FEE_CENTS + Math.round(extraMiles * DOORDASH_PER_MILE_CENTS);
+  const rate = doordashRateCents(miles);
+  if (rate === null) return null;
+  let fee = rate;
   if (tipCents > 0) fee -= DOORDASH_TIP_DISCOUNT_CENTS;
   return Math.max(fee, MOCK_MIN_FEE_CENTS);
 }
@@ -54,15 +71,23 @@ export function computeDeliveryMarkupCents(
 // Admin → Operations picks ONE active provider (site_settings key
 // delivery_provider, default 'doordash'). DoorDash mode is the Stage 3
 // behavior: a stored quote is required at checkout and the customer
-// pays the quoted fee + markup. Shipday mode has NO quote: the
-// customer pays one flat fee (shipday_delivery_fee_cents, default
-// $6.99) and Shipday bills the restaurant per delivery on its own
-// account. These helpers are pure so the branch decisions can be
-// unit-checked exactly like the fee math above.
+// pays the quoted fee + markup. Shipday mode ALSO uses a stored
+// quote: since 2026-12-02 the customer pays the DoorDash rate for
+// the distance (doordashRateCents — $9.75 within 5 miles + $0.75 per
+// extra mile, up to 15 miles; Sami's decision to mirror DoorDash's
+// fees exactly) and the order dispatches via Shipday. The retired
+// flat fee (shipday_delivery_fee_cents, default $6.99) is still
+// stored for back-compat but no longer prices anything. These
+// helpers are pure so the branch decisions can be unit-checked
+// exactly like the fee math above.
 
 export type DeliveryProviderName = "doordash" | "shipday";
 
-/** Default flat delivery fee charged to the customer in Shipday mode. */
+/**
+ * Legacy default for the retired Shipday flat fee. The stored
+ * setting still exists (admin saves keep round-tripping it) but
+ * nothing prices with it since the 2026-12-02 distance pricing.
+ */
 export const DEFAULT_SHIPDAY_FEE_CENTS = 699;
 
 /** Anything that is not exactly 'shipday' means DoorDash (the default). */
