@@ -74,8 +74,10 @@ export function computeDeliveryMarkupCents(
 // pays the quoted fee + markup. Shipday mode ALSO uses a stored
 // quote: since 2026-12-02 the customer pays the DoorDash rate for
 // the distance (doordashRateCents — $9.75 within 5 miles + $0.75 per
-// extra mile, up to 15 miles; Sami's decision to mirror DoorDash's
-// fees exactly) and the order dispatches via Shipday. The retired
+// extra mile; Sami's decision to mirror DoorDash's fees exactly)
+// and the order dispatches via Shipday. Service is capped at 10
+// miles (shipdayRateCents below): Shipday's third-party DoorDash
+// drivers — Sami has no driver of his own — go at most 10 miles. The retired
 // flat fee (shipday_delivery_fee_cents, default $6.99) is still
 // stored for back-compat but no longer prices anything. These
 // helpers are pure so the branch decisions can be unit-checked
@@ -89,6 +91,22 @@ export type DeliveryProviderName = "doordash" | "shipday";
  * nothing prices with it since the 2026-12-02 distance pricing.
  */
 export const DEFAULT_SHIPDAY_FEE_CENTS = 699;
+
+/**
+ * Shipday's third-party drivers (DoorDash/Uber via Shipday) serve at
+ * most 10 miles — Shipday's published partner range, checked
+ * 2026-12-02. Sami has no driver of his own, so Shipday mode is
+ * capped here even though the customer fee uses DoorDash's 15-mile
+ * rate table. When his direct DoorDash Drive account activates,
+ * Shipday mode retires and DoorDash mode keeps its own 15-mi cap.
+ */
+export const SHIPDAY_MAX_MILES = 10;
+
+/** DoorDash-rate fee for a Shipday delivery; null beyond 10 miles. */
+export function shipdayRateCents(miles: number): number | null {
+  if (!Number.isFinite(miles) || miles > SHIPDAY_MAX_MILES) return null;
+  return doordashRateCents(miles);
+}
 
 /** Anything that is not exactly 'shipday' means DoorDash (the default). */
 export function parseDeliveryProvider(value: unknown): DeliveryProviderName {

@@ -22,6 +22,8 @@ import {
   computeDeliveryMarkupCents,
   doordashRateCents,
   DOORDASH_MAX_MILES,
+  shipdayRateCents,
+  SHIPDAY_MAX_MILES,
   normalizeShipdayFeeCents,
   parseDeliveryProvider,
   parseHouseTiers,
@@ -306,8 +308,9 @@ async function storeLocalQuote(input: {
  * among the ENABLED providers, falling through when a provider
  * cannot serve the address (beyond the House tiers / beyond the
  * radius cap). Shipday is the last resort and prices by distance at
- * the DoorDash rate (2026-12-02), so it serves up to DoorDash's
- * 15-mile maximum; beyond that it cannot serve either. When nothing
+ * the DoorDash rate (2026-12-02), capped at 10 miles — the range
+ * of Shipday's third-party DoorDash drivers (Sami has no own
+ * driver); beyond that it cannot serve either. When nothing
  * is enabled (or every radius is exceeded), the outcome is 'far'.
  */
 export async function createDeliveryQuote(input: {
@@ -353,10 +356,11 @@ export async function createDeliveryQuote(input: {
 
   // 3) Shipday — priced by distance at the DoorDash rate (Sami's
   // decision, 2026-12-02: mirror the fees DoorDash charges,
-  // exactly), up to DoorDash's 15-mile maximum. Beyond that Shipday
-  // cannot serve either and the outcome below is 'far'.
+  // exactly), capped at 10 miles (shipdayRateCents — Shipday's
+  // third-party DoorDash drivers go no farther). Beyond that
+  // Shipday cannot serve either and the outcome below is 'far'.
   if (settings.shipday_enabled) {
-    const fee = doordashRateCents(miles);
+    const fee = shipdayRateCents(miles);
     if (fee !== null) {
       return storeLocalQuote({
         providerMode: "shipday",
@@ -373,7 +377,7 @@ export async function createDeliveryQuote(input: {
   const limit = Math.max(
     settings.house_enabled ? houseMaxMiles(settings.house_tiers) : 0,
     settings.doordash_enabled ? maxMiles : 0,
-    settings.shipday_enabled ? DOORDASH_MAX_MILES : 0
+    settings.shipday_enabled ? SHIPDAY_MAX_MILES : 0
   );
   return {
     ok: false,

@@ -22,7 +22,7 @@ import { NextResponse } from "next/server";
 import { buildLines, computeTotals, computeTipCents } from "@/lib/pricing";
 import { verifyQuoteForCheckout, getDeliverySettings, markupFor } from "@/lib/delivery";
 import { geocodeAddress, milesBetween, restaurantCoords } from "@/lib/geocode";
-import { doordashRateCents } from "@/lib/deliveryPricing";
+import { shipdayRateCents } from "@/lib/deliveryPricing";
 import { getFeeSettings } from "@/lib/fees";
 import {
   computeServiceFeeCents,
@@ -151,15 +151,16 @@ export async function POST(req: Request) {
         // never quote: Shipday is distance-priced at the DoorDash
         // rate since 2026-12-02, so compute the exact fee from the
         // address here — never the retired flat fee. Beyond
-        // DoorDash's 15-mile maximum there is no Shipday delivery.
+        // the 10-mile range of Shipday's third-party drivers
+        // there is no Shipday delivery.
         const geo = await geocodeAddress(delivery_address);
         const rc = restaurantCoords();
         const rate = geo
-          ? doordashRateCents(milesBetween(rc.lat, rc.lng, geo.lat, geo.lng))
+          ? shipdayRateCents(milesBetween(rc.lat, rc.lng, geo.lat, geo.lng))
           : null;
         if (rate === null) {
           return bad(
-            "That address is outside our delivery area (we deliver within 15 miles). Please choose pickup, or call us at 720-763-0786."
+            "That address is outside our delivery area (we deliver within 10 miles). Please choose pickup, or call us at 720-763-0786."
           );
         }
         delivery_provider = "shipday";
