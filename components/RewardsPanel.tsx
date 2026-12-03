@@ -78,10 +78,10 @@ export default function RewardsPanel() {
         <h3>How it works</h3>
         <ul className="rewards-rules">
           <li>
-            <strong>Earn 1 point for every $1</strong> you pay on an order (paid orders only).
+            <strong>Earn 1 point for every $2</strong> you pay on an order (paid orders only).
           </li>
           <li>
-            <strong>100 points = $5.00 off</strong> — use whole 100-point blocks at checkout;
+            <strong>50 points = $2.00 off</strong> — use whole 50-point blocks at checkout;
             the discount comes off before tax.
           </li>
           <li>
@@ -116,9 +116,9 @@ export default function RewardsPanel() {
           <div className="auth-box">
             <p>
               ⭐ Your balance: <strong>{state.balance} points</strong>
-              {state.balance >= 100
-                ? ` — worth $${(Math.floor(state.balance / 100) * 5).toFixed(2)} off when unlocked.`
-                : ` — earn ${100 - state.balance} more for $5.00 off.`}
+              {state.balance >= 50
+                ? ` — worth $${(Math.floor(state.balance / 50) * 2).toFixed(2)} off when unlocked.`
+                : ` — earn ${50 - state.balance} more for $2.00 off.`}
             </p>
             {state.gate && (
               <div style={{ margin: "0.2rem 0 0.6rem" }}>

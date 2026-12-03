@@ -85,8 +85,8 @@ export default function TermsPage() {
 
       <h2>Loyalty points</h2>
       <p>
-        If you order while signed in, you earn 1 point for every $1 paid.
-        100 points can be redeemed for $5.00 off a future order. Points have
+        If you order while signed in, you earn 1 point for every $2 paid.
+        50 points can be redeemed for $2.00 off a future order. Points have
         no cash value and may be adjusted if an order is cancelled or
         refunded.
       </p>

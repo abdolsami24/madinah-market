@@ -346,7 +346,7 @@ export default function AccountPanel() {
               <strong>{pointsBalance ?? 0} points</strong>
             </p>
             <p style={{ color: "#8a7a5f", marginTop: 0 }}>
-              Earn 1 point per $1 on paid orders · 100 points = $5.00 off at
+              Earn 1 point per $2 on paid orders · 50 points = $2.00 off at
               checkout · points expire 12 months after they&apos;re earned.
             </p>
             {pointsGate && (

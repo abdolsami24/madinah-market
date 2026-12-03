@@ -1,9 +1,9 @@
 // Loyalty points — server-side only (service-role client).
-// Rules (2026-11-16, revised by Sami 2026-11-23):
+// Rules (2026-11-16, revised by Sami 2026-11-23 and 2026-12-03):
 // - Only signed-in customers (email or Google) earn or spend points.
-// - Earn: 1 point per whole $1 of the PAID order total — always, from
+// - Earn: 1 point per whole $2 of the PAID order total — always, from
 //   the first order; the balance is visible right away.
-// - Redeem: 100 points = $5.00 off, in whole 100-point blocks, never
+// - Redeem: 50 points = $2.00 off, in whole 50-point blocks, never
 //   more than the order subtotal — but ONLY when UNLOCKED: the
 //   customer has spent $100+ on paid orders in the current calendar
 //   month (America/Denver). The month total counts orders placed
@@ -17,8 +17,10 @@
 
 import { getServiceClient } from "./supabase/server";
 
-export const POINTS_PER_BLOCK = 100;
-export const BLOCK_VALUE_CENTS = 500; // $5.00
+export const POINTS_PER_BLOCK = 50;
+export const BLOCK_VALUE_CENTS = 200; // $2.00
+/** Cents of PAID order total that earn one point. */
+export const EARN_CENTS_PER_POINT = 200; // $2.00
 
 /** Points die this many months after the day they are earned. */
 export const POINTS_EXPIRY_MONTHS = 12;
@@ -310,7 +312,7 @@ export async function earnPointsForPaidOrder(order: {
   total_cents: number;
 }): Promise<void> {
   if (!order.user_id) return; // guests earn nothing
-  const points = Math.floor(order.total_cents / 100);
+  const points = Math.floor(order.total_cents / EARN_CENTS_PER_POINT);
   if (points <= 0) return;
   await insertLedgerRow(order.user_id, order.id, points, "earn");
 }

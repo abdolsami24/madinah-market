@@ -214,7 +214,7 @@ export default async function HomePage() {
             <Link href="/rewards" className="how-card">
               <span className="how-icon">⭐</span>
               <strong>Rewards</strong>
-              <span className="how-desc">Earn 1 point per $1 on paid orders — 100 points = $5.00 off.</span>
+              <span className="how-desc">Earn 1 point per $2 on paid orders — 50 points = $2.00 off.</span>
               <span className="how-link">See rewards →</span>
             </Link>
           </div>
@@ -258,9 +258,9 @@ export default async function HomePage() {
           <div className="rewards-band">
             <div className="band-copy">
               <p className="band-kicker">Madinah Rewards</p>
-              <h2>Earn 1 point for every $1 you spend</h2>
+              <h2>Earn 1 point for every $2 you spend</h2>
               <p>
-                Trade points for money off your next order — 100 points = $5.00
+                Trade points for money off your next order — 50 points = $2.00
                 off. Sign in and your points add up on every paid order.
               </p>
             </div>

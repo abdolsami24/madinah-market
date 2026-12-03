@@ -514,13 +514,13 @@ export default function Storefront({
 
   const itemCount = lines.reduce((s, l) => s + l.qty, 0);
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
-  // Loyalty preview: whole 100-point blocks ($5.00 each), capped by the
+  // Loyalty preview: whole 50-point blocks ($2.00 each), capped by the
   // subtotal. The server recomputes this authoritatively at checkout.
   const redeemBlocks =
     usePoints && pointsBalance !== null && pointsGate?.unlocked
-      ? Math.min(Math.floor(pointsBalance / 100), Math.floor(subtotal / 500))
+      ? Math.min(Math.floor(pointsBalance / 50), Math.floor(subtotal / 200))
       : 0;
-  const discountPreview = redeemBlocks * 500;
+  const discountPreview = redeemBlocks * 200;
   const tax = taxFor(subtotal - discountPreview);
   const tipCustomCents = tipCustom ? Math.round(Number(tipCustom) * 100) : NaN;
   const tip =
@@ -1345,7 +1345,7 @@ export default function Storefront({
       </div>
       {discountPreview > 0 && (
         <div className="row">
-          <span>⭐ Loyalty discount ({redeemBlocks * 100} pts)</span>
+          <span>⭐ Loyalty discount ({redeemBlocks * 50} pts)</span>
           <span>−{formatCents(discountPreview)}</span>
         </div>
       )}
@@ -2069,13 +2069,13 @@ export default function Storefront({
                       ⭐ Use my points — you have <strong>{pointsBalance} pts</strong>
                       {redeemBlocks > 0 && usePoints
                         ? ` · ${formatCents(discountPreview)} off applied`
-                        : ` · ${formatCents(Math.min(Math.floor(pointsBalance / 100) * 500, Math.floor(subtotal / 500) * 500))} off available`}
+                        : ` · ${formatCents(Math.min(Math.floor(pointsBalance / 50) * 200, Math.floor(subtotal / 200) * 200))} off available`}
                     </span>
                   </label>
                 ) : (
                   <span>
                     ⭐ You have <strong>{pointsBalance} points</strong> — earn{" "}
-                    {100 - pointsBalance} more for $5.00 off.
+                    {50 - pointsBalance} more for $2.00 off.
                   </span>
                 )}
               </div>
