@@ -3027,14 +3027,34 @@ export default function AdminPanel() {
     );
   }
 
+  async function changeRole(id: string, role: string, email: string | null) {
+    try {
+      await panelAct(
+        { action: "set_staff_role", id, role },
+        `Role updated${email ? ` for ${email}` : ""}: ${role}.`
+      );
+      setStaffData(null); // section effect reloads the list
+    } catch {
+      /* panelAct already showed the error */
+    }
+  }
+
   function renderStaff() {
     if (!staffData) return <p className="ops-muted">Loading staff…</p>;
+    const roleChoices: { role: string; label: string }[] = [
+      { role: "kitchen", label: "Make Kitchen" },
+      { role: "staff", label: "Make Staff" },
+      { role: "customer", label: "Make Customer" },
+    ];
     return (
       <section className="ops-card">
         <h3>Accounts</h3>
         <p className="ops-muted">
-          Read-only. Roles are managed in Supabase (Authentication → Users and the profiles
-          table). Only accounts with the staff role can open this panel and the kitchen.
+          <strong>Kitchen</strong> = kitchen portal only — the right login for employees
+          and the restaurant tablets. <strong>Staff</strong> = kitchen + this Admin panel.
+          <strong> Customer</strong> = no portal access. To give an employee a kitchen
+          login: they create an account on the website with their email and password,
+          then you set them to Kitchen here.
         </p>
         {!staffData.emails_available && (
           <div className="fee-msg err">
@@ -3061,6 +3081,21 @@ export default function AdminPanel() {
                   <td>{p.display_name ?? "—"}</td>
                   <td>
                     <span className={`ops-chip${p.role === "staff" ? " strong" : ""}`}>{p.role}</span>
+                    <div className="ops-btn-row" style={{ marginTop: 6 }}>
+                      {roleChoices
+                        .filter((c) => c.role !== p.role)
+                        .map((c) => (
+                          <button
+                            key={c.role}
+                            type="button"
+                            className="ops-btn small"
+                            disabled={busy}
+                            onClick={() => changeRole(p.id, c.role, p.email)}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                    </div>
                   </td>
                   <td>{p.phone ?? "—"}</td>
                   <td>{fmtTime(p.created_at)}</td>

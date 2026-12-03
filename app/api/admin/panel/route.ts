@@ -15,10 +15,12 @@
 //     { action: "delete_item", id }
 //     { action: "rename_category", from, to }
 //     { action: "set_order_status", order_id, status }
+//     { action: "set_staff_role", id, role } — role: customer | kitchen
+//       | staff ('kitchen' = kitchen portal only, no Admin).
 // Every successful mutation is written to the audit log (best-effort).
 
 import { NextResponse } from "next/server";
-import { supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
+import { supabaseConfigured, verifyAdminUser } from "@/lib/supabase/server";
 import { getServiceClient } from "@/lib/supabase/server";
 import {
   getOverview,
@@ -29,6 +31,7 @@ import {
   updateMenuItem,
   deleteMenuItem,
   renameCategory,
+  setStaffRole,
   KITCHEN_STATUSES,
 } from "@/lib/panel";
 import { listAudit, logAudit } from "@/lib/audit";
@@ -51,7 +54,7 @@ async function requireStaff(req: Request) {
       ),
     };
   }
-  const user = await verifyKitchenUser(req).catch(() => null);
+  const user = await verifyAdminUser(req).catch(() => null);
   if (!user) {
     return {
       error: NextResponse.json({ error: "Staff login required." }, { status: 401 }),
@@ -181,6 +184,23 @@ export async function POST(req: Request) {
         await renameCategory(from, to);
         await logAudit(actor, "catalog.rename_category", { from, to });
         break;
+      }
+      case "set_staff_role": {
+        const id = String(body.id ?? "");
+        const role = String(body.role ?? "");
+        if (!id) throw new Error("Missing account id.");
+        if (role !== "customer" && role !== "kitchen" && role !== "staff") {
+          throw new Error("Unknown role.");
+        }
+        // Lock-out guard: an admin can never demote their own account.
+        if (id === gate.user.id && role !== "staff") {
+          throw new Error(
+            "You can't change your own role — that would lock you out of Admin."
+          );
+        }
+        await setStaffRole(id, role);
+        await logAudit(actor, "staff.set_role", { id, role });
+        return NextResponse.json({ ok: true });
       }
       case "set_order_status": {
         const orderId = Math.floor(Number(body.order_id));

@@ -12,7 +12,7 @@
 // admin panel.
 
 import { NextResponse } from "next/server";
-import { getServiceClient, supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
+import { getServiceClient, supabaseConfigured, verifyAdminUser } from "@/lib/supabase/server";
 import { dispatchDeliveryForOrder, refreshDeliveryStatus, registerHouseDelivery, type DeliveryOrderLike } from "@/lib/delivery";
 import { logAudit } from "@/lib/audit";
 
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (!supabaseConfigured()) {
     return NextResponse.json({ error: "Database is not configured." }, { status: 503 });
   }
-  const user = await verifyKitchenUser(req).catch(() => null);
+  const user = await verifyAdminUser(req).catch(() => null);
   if (!user) {
     return NextResponse.json({ error: "Staff login required." }, { status: 401 });
   }

@@ -11,7 +11,7 @@
 // POST returns the refreshed full state.
 
 import { NextResponse } from "next/server";
-import { supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
+import { supabaseConfigured, verifyAdminUser } from "@/lib/supabase/server";
 import {
   getSettings,
   setSetting,
@@ -166,7 +166,7 @@ export async function GET(req: Request) {
   };
   // A valid staff token upgrades the response to the full admin view.
   if (supabaseConfigured()) {
-    const user = await verifyKitchenUser(req).catch(() => null);
+    const user = await verifyAdminUser(req).catch(() => null);
     if (user) {
       const full = await staffState();
       return NextResponse.json({ ...full, staff: true });
@@ -179,7 +179,7 @@ export async function POST(req: Request) {
   if (!supabaseConfigured()) {
     return NextResponse.json({ error: "Database is not configured." }, { status: 503 });
   }
-  const user = await verifyKitchenUser(req);
+  const user = await verifyAdminUser(req);
   if (!user) {
     return NextResponse.json({ error: "Staff login required." }, { status: 401 });
   }

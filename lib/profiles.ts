@@ -8,7 +8,7 @@ import type { User } from "@supabase/supabase-js";
 
 export interface Profile {
   id: string;
-  role: "customer" | "staff";
+  role: "customer" | "kitchen" | "staff";
   display_name: string | null;
   phone: string | null;
   default_address: string | null;

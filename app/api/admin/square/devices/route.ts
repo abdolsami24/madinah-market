@@ -8,7 +8,7 @@
 // comes back so the card can show what was found. Audit-logged.
 
 import { NextResponse } from "next/server";
-import { supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
+import { supabaseConfigured, verifyAdminUser } from "@/lib/supabase/server";
 import {
   listDeviceCodes,
   listDevices,
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   if (!supabaseConfigured()) {
     return NextResponse.json({ error: "Database is not configured." }, { status: 503 });
   }
-  const user = await verifyKitchenUser(req).catch(() => null);
+  const user = await verifyAdminUser(req).catch(() => null);
   if (!user) {
     return NextResponse.json({ error: "Staff login required." }, { status: 401 });
   }

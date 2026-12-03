@@ -3,9 +3,13 @@
 //   used by API routes after they have done their own checks).
 // - verifyAnyUser(): validates a Supabase Auth access token (any account).
 // - verifyCustomerUser(): any signed-in customer (same as verifyAnyUser).
-// - verifyKitchenUser(): signed-in user whose profile role is 'staff'.
+// - verifyKitchenUser(): signed-in user whose profile role is 'staff'
+//   or 'kitchen' (kitchen portal only).
+// - verifyAdminUser(): signed-in user whose profile role is 'staff'
+//   (the Admin panel and every admin API).
 //   This separation matters: once customers can register on the website,
-//   a customer token must NEVER open the kitchen APIs.
+//   a customer token must NEVER open the kitchen APIs, and a kitchen
+//   employee's token must never open Admin.
 
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 
@@ -57,12 +61,11 @@ export async function verifyCustomerUser(req: Request): Promise<User | null> {
   return verifyAnyUser(req);
 }
 
-/**
- * Kitchen access: the caller must be signed in AND have role 'staff' in
- * the profiles table (see supabase/accounts-schema.sql, which promotes
- * the pre-existing kitchen account to staff).
- */
-export async function verifyKitchenUser(req: Request): Promise<User | null> {
+/** Shared role gate behind verifyKitchenUser / verifyAdminUser. */
+async function verifyRoleUser(
+  req: Request,
+  roles: string[]
+): Promise<User | null> {
   const user = await verifyAnyUser(req);
   if (!user) return null;
   try {
@@ -72,9 +75,27 @@ export async function verifyKitchenUser(req: Request): Promise<User | null> {
       .select("role")
       .eq("id", user.id)
       .maybeSingle();
-    if (error || !data || data.role !== "staff") return null;
+    if (error || !data || !roles.includes(data.role as string)) return null;
     return user;
   } catch {
     return null;
   }
+}
+
+/**
+ * Kitchen access: the caller must be signed in AND have role 'staff' or
+ * 'kitchen' in the profiles table (see supabase/accounts-schema.sql and
+ * supabase/kitchen-role-schema.sql). 'kitchen' is the employee role: it
+ * opens the kitchen portal and nothing else.
+ */
+export async function verifyKitchenUser(req: Request): Promise<User | null> {
+  return verifyRoleUser(req, ["staff", "kitchen"]);
+}
+
+/**
+ * Admin access: role 'staff' ONLY. A 'kitchen' employee token must never
+ * open the Admin panel, pairing, or any other admin API.
+ */
+export async function verifyAdminUser(req: Request): Promise<User | null> {
+  return verifyRoleUser(req, ["staff"]);
 }

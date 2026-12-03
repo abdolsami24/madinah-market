@@ -366,17 +366,42 @@ export async function listStaff(): Promise<{
       created_at: p.created_at as string,
       last_sign_in_at: emailById.get(p.id as string)?.last ?? null,
     }));
-    // Staff first, then customers, each by sign-up date.
+    // Staff first, then kitchen employees, then customers — each group
+    // by sign-up date.
+    const rank = (r: string) => (r === "staff" ? 0 : r === "kitchen" ? 1 : 2);
     people.sort((a, b) =>
       a.role === b.role
         ? a.created_at.localeCompare(b.created_at)
-        : a.role === "staff"
-          ? -1
-          : 1
+        : rank(a.role) - rank(b.role)
     );
     return { people, emails_available: emailsAvailable };
   } catch {
     return { people: [], emails_available: false };
+  }
+}
+
+export type StaffRole = "customer" | "kitchen" | "staff";
+
+/**
+ * Sets one account's role (Admin → Staff). 'kitchen' = kitchen portal
+ * only; 'staff' = kitchen + Admin; 'customer' = no portal access.
+ * Throws a staff-readable error. Until supabase/kitchen-role-schema.sql
+ * is run, the database check constraint still rejects 'kitchen' — that
+ * failure is mapped to the setup instruction below.
+ */
+export async function setStaffRole(id: string, role: StaffRole): Promise<void> {
+  const supabase = getServiceClient();
+  const { error } = await supabase
+    .from("profiles")
+    .update({ role })
+    .eq("id", id);
+  if (error) {
+    if (error.code === "23514" && role === "kitchen") {
+      throw new Error(
+        "Kitchen logins need a one-time setup first: run supabase/kitchen-role-schema.sql in Supabase → SQL Editor, then try again."
+      );
+    }
+    throw new Error(`Could not change the role: ${error.message}`);
   }
 }
 
