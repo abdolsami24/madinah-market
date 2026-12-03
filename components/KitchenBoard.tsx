@@ -20,7 +20,11 @@
 // - NO Admin link and NO Log out button on this page (owner's rule,
 //   2026-11-18): the kitchen screen is only for seeing orders and
 //   the one ready tap — nothing else can be done from here.
-// - 80mm ticket printing, auto-print toggle.
+// - Ticket printing runs through the printer bridge: new paid orders
+//   auto-print via the bridge, and the card's Print ticket button
+//   queues a bridge reprint (same pipeline as the list view). The old
+//   window.open print page was removed 2026-12-03 — inside the kitchen
+//   app it trapped staff on a dead-end ticket screen.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import KitchenOptionsMenu from "@/components/KitchenOptionsMenu";
@@ -109,56 +113,6 @@ function chime() {
   }
 }
 
-function printTicket(order: KitchenOrder) {
-  const win = window.open("", "_blank", "width=400,height=600");
-  if (!win) return;
-  // One merged delivery line (DoorDash fee + extra markup), FREE when
-  // the Free Delivery promotion applied — same lines as the customer.
-  const deliveryCharge = order.delivery_fee_cents + (order.delivery_markup_cents ?? 0);
-  const deliveryRow =
-    order.fulfillment !== "delivery"
-      ? ""
-      : order.free_delivery
-        ? `<div class="row"><span>Delivery fee</span><span>FREE</span></div>`
-        : deliveryCharge > 0
-          ? `<div class="row"><span>Delivery fee</span><span>${formatCents(deliveryCharge)}</span></div>`
-          : "";
-  const items = (order.items_json ?? [])
-    .map((l) => {
-      const opts = (l.options ?? [])
-        .map((o) => `<div style="margin-left:4mm">+ ${o.name}</div>`)
-        .join("");
-      const note = l.instructions
-        ? `<div style="margin-left:4mm"><strong>NOTE:</strong> ${l.instructions}</div>`
-        : "";
-      return `<div>${l.qty} x ${l.name} — ${formatCents(l.line_total_cents)}</div>${opts}${note}`;
-    })
-    .join("");
-  win.document.write(`<!doctype html><html><head><title>Order #${order.id}</title>
-    <style>body{font-family:monospace;width:72mm;margin:0 auto;padding:4mm}h1{text-align:center;font-size:28px;margin:2mm 0}
-    .c{text-align:center}.row{display:flex;justify-content:space-between}.grand{font-size:18px;font-weight:bold}</style>
-    </head><body>
-    <div class="c">MADINAH BAKERY & KABOB</div>
-    <h1>#${order.id}</h1>
-    <div class="c">${order.fulfillment.toUpperCase()} · ${new Date(order.created_at).toLocaleString()}</div>
-    ${order.scheduled_for ? `<div class="c" style="border:3px solid #000;padding:2mm;margin:2mm 0;font-weight:bold"><div style="font-size:22px">⏰ ${order.fulfillment === "delivery" ? "DELIVERY" : "PICKUP"} LATER</div><div style="font-size:22px">${isNextDaySchedule(order.scheduled_for, order.created_at) ? `TOMORROW ${formatDenverTime(order.scheduled_for)}` : `AT ${formatDenverTime(order.scheduled_for)}`}</div></div>` : ""}
-    <hr/>
-    <div>${order.customer_name ?? ""} · ${order.customer_phone ?? ""}</div>
-    ${order.fulfillment === "delivery" ? `<div><strong>DELIVERY:</strong> ${order.delivery_address ?? ""}</div>` : ""}
-    ${order.fulfillment === "curbside" ? `<div><strong>CAR:</strong> ${order.car_description ?? ""}</div>` : ""}
-    <hr/>${items}<hr/>
-    <div class="row"><span>Subtotal</span><span>${formatCents(order.subtotal_cents)}</span></div>
-    ${order.discount_cents > 0 ? `<div class="row"><span>Loyalty discount</span><span>-${formatCents(order.discount_cents)}</span></div>` : ""}
-    ${(order.service_fee_cents ?? 0) > 0 ? `<div class="row"><span>Service fee</span><span>${formatCents(order.service_fee_cents ?? 0)}</span></div>` : ""}
-    <div class="row"><span>Tax</span><span>${formatCents(order.tax_cents)}</span></div>
-    ${deliveryRow}
-    ${order.tip_cents > 0 ? `<div class="row"><span>Tip</span><span>${formatCents(order.tip_cents)}</span></div>` : ""}
-    <div class="row grand"><span>TOTAL</span><span>${formatCents(order.total_cents)}</span></div>
-    <script>window.onload=()=>{window.print();}</script>
-    </body></html>`);
-  win.document.close();
-}
-
 export default function KitchenBoard({
   testMode,
   view = "board",
@@ -177,7 +131,10 @@ export default function KitchenBoard({
   const [loginError, setLoginError] = useState("");
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [alertsOn, setAlertsOn] = useState(false);
-  const [autoPrint, setAutoPrint] = useState(false);
+  // Print-ticket feedback: a note above the grid + a short global busy
+  // window so a double-tap can't queue two copies of the same ticket.
+  const [printNote, setPrintNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [printBusyUntil, setPrintBusyUntil] = useState(0);
   const seenPaidRef = useRef<Set<number>>(new Set());
   // Paid orders that arrived after the board loaded — they drive the
   // red "is-new" frame on the card until the order is completed.
@@ -201,7 +158,6 @@ export default function KitchenBoard({
 
   useEffect(() => {
     setAlertsOn(localStorage.getItem("madinah_alerts_on") === "1");
-    setAutoPrint(localStorage.getItem("madinah_autoprint") === "1");
   }, []);
 
   async function login(e: React.FormEvent) {
@@ -211,6 +167,47 @@ export default function KitchenBoard({
     if (!supabase) return setLoginError("Supabase is not configured on this site yet.");
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) setLoginError("Login failed — check the email and password.");
+  }
+
+  // ---- ticket printing (bridge reprint) -----------------------------------
+  // The card's Print ticket button queues ONE copy through the printer
+  // bridge — the same pipeline that auto-prints new paid orders, and the
+  // same endpoint the list view's Reprint uses. The server refuses
+  // unpaid/cancelled orders; its message is shown verbatim in the note.
+  async function reprintViaBridge(order: KitchenOrder) {
+    if (!session) return;
+    setPrintNote(null);
+    setPrintBusyUntil(Date.now() + 4000);
+    try {
+      const res = await fetch("/api/kitchen/reprint", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ order_id: order.id }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        already_queued?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setPrintNote({
+          ok: false,
+          text: data.error ?? "Could not queue the print — try again.",
+        });
+        return;
+      }
+      setPrintNote({
+        ok: true,
+        text: data.already_queued
+          ? "Already on its way to the printer ✓"
+          : "Sent to printer ✓",
+      });
+    } catch {
+      setPrintNote({ ok: false, text: "Could not reach the server — try again." });
+    }
   }
 
   // ---- order feed -----------------------------------------------------------
@@ -224,15 +221,16 @@ export default function KitchenBoard({
       const data = (await res.json()) as { orders: KitchenOrder[] };
       const list = data.orders ?? [];
 
-      // New-arrival handling for newly seen PAID orders: auto-print
-      // (if enabled) + ONE soft chime. The order card itself simply
-      // appears in the grid below — nothing to tap, nothing to stop.
+      // New-arrival handling for newly seen PAID orders: ONE soft
+      // chime. Printing is the printer bridge's job — every paid order
+      // auto-prints through it; the board never opens print windows
+      // (the old window.open page trapped the kitchen app, 2026-12-03).
+      // The order card itself simply appears in the grid below.
       const fresh = list.filter((o) => isPaid(o) && !seenPaidRef.current.has(o.id));
       for (const o of list) {
         if (isPaid(o)) seenPaidRef.current.add(o.id);
       }
       if (!firstLoadRef.current && fresh.length > 0) {
-        if (autoPrint) fresh.forEach((o) => printTicket(o));
         for (const o of fresh) {
           if (isActive(o)) freshRef.current.add(o.id);
         }
@@ -243,7 +241,7 @@ export default function KitchenBoard({
     } catch {
       /* next poll retries */
     }
-  }, [session, alertsOn, autoPrint]);
+  }, [session, alertsOn]);
 
   useEffect(() => {
     if (!session) return;
@@ -376,17 +374,6 @@ export default function KitchenBoard({
                 🔊 Turn on order alerts
               </button>
             )}
-            <label className="k-btn" style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
-              <input
-                type="checkbox"
-                checked={autoPrint}
-                onChange={(e) => {
-                  setAutoPrint(e.target.checked);
-                  localStorage.setItem("madinah_autoprint", e.target.checked ? "1" : "0");
-                }}
-              />
-              Auto-print new orders
-            </label>
             <KitchenOptionsMenu
               accessToken={session.access_token}
               orderIds={orders.map((o) => o.id)}
@@ -400,6 +387,18 @@ export default function KitchenBoard({
             />
           </div>
         </div>
+
+        {printNote && (
+          <p
+            style={{
+              marginTop: "1rem",
+              fontWeight: 600,
+              color: printNote.ok ? "#1d7a3a" : "#b3261e",
+            }}
+          >
+            {printNote.text}
+          </p>
+        )}
 
         {visible.length === 0 && <p style={{ marginTop: "1.5rem" }}>No active orders.</p>}
 
@@ -589,7 +588,12 @@ export default function KitchenBoard({
                   </div>
                 </div>
                 <div className="k-actions">
-                  <button type="button" className="secondary" onClick={() => printTicket(o)}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={Date.now() < printBusyUntil}
+                    onClick={() => reprintViaBridge(o)}
+                  >
                     🖨 Print ticket
                   </button>
                 </div>
