@@ -165,6 +165,15 @@ export default function KitchenList({
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenPaidRef = useRef<Set<number>>(new Set());
   const freshRef = useRef<Set<number>>(new Set());
+  // NEW badge expiry (Sami's rule, 2026-12-03): the badge + highlight
+  // show for 10 minutes after the order first appears on this screen,
+  // then fade — an hours-old order must never look new (order #207
+  // wore NEW for two hours and read as a fresh order).
+  const freshAtRef = useRef<Map<number, number>>(new Map());
+  const isNew = (id: number) => {
+    const at = freshAtRef.current.get(id);
+    return at !== undefined && Date.now() - at < 10 * 60 * 1000;
+  };
   const firstLoadRef = useRef(true);
 
   // ---- auth (same gate as the board) ---------------------------------------
@@ -226,6 +235,7 @@ export default function KitchenList({
         for (const o of fresh) {
           if (o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled") {
             freshRef.current.add(o.id);
+            freshAtRef.current.set(o.id, Date.now());
           }
         }
         if (
@@ -282,6 +292,7 @@ export default function KitchenList({
   // same status POST (server fires the ready SMS / TV side effects).
   async function completeOrder(order: KitchenOrder) {
     freshRef.current.delete(order.id);
+    freshAtRef.current.delete(order.id);
     setOrders((prev) =>
       prev.map((o) => (o.id === order.id ? { ...o, kitchen_status: "completed" } : o))
     );
@@ -833,7 +844,7 @@ export default function KitchenList({
             return (
               <div
                 key={o.id}
-                className={`kl-row${freshRef.current.has(o.id) ? " is-new" : ""}${
+                className={`kl-row${isNew(o.id) ? " is-new" : ""}${
                   customerHere ? " customer-here" : ""
                 }`}
                 role="button"
@@ -855,7 +866,7 @@ export default function KitchenList({
                   <div className="kl-row-top">
                     <span className="kl-id">#{o.id}</span>
                     <span className="kl-name">{o.customer_name ?? "—"}</span>
-                    {freshRef.current.has(o.id) && <span className="kl-pill new">NEW</span>}
+                    {isNew(o.id) && <span className="kl-pill new">NEW</span>}
                   </div>
                   <div className="kl-row-sub">
                     <span

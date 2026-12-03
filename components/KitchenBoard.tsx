@@ -139,6 +139,14 @@ export default function KitchenBoard({
   // Paid orders that arrived after the board loaded — they drive the
   // red "is-new" frame on the card until the order is completed.
   const freshRef = useRef<Set<number>>(new Set());
+  // NEW highlight expiry (Sami's rule, 2026-12-03): 10 minutes after
+  // the order first appears on this screen, then it fades — an
+  // hours-old order must never look new.
+  const freshAtRef = useRef<Map<number, number>>(new Map());
+  const isNew = (id: number) => {
+    const at = freshAtRef.current.get(id);
+    return at !== undefined && Date.now() - at < 10 * 60 * 1000;
+  };
   const firstLoadRef = useRef(true);
 
   // ---- auth ---------------------------------------------------------------
@@ -232,7 +240,10 @@ export default function KitchenBoard({
       }
       if (!firstLoadRef.current && fresh.length > 0) {
         for (const o of fresh) {
-          if (isActive(o)) freshRef.current.add(o.id);
+          if (isActive(o)) {
+            freshRef.current.add(o.id);
+            freshAtRef.current.set(o.id, Date.now());
+          }
         }
         if (alertsOn && fresh.some((o) => isActive(o))) chime();
       }
@@ -284,6 +295,7 @@ export default function KitchenBoard({
   // the tap itself, then the refetch confirms it.
   async function completeOrder(order: KitchenOrder) {
     freshRef.current.delete(order.id);
+    freshAtRef.current.delete(order.id);
     setOrders((prev) =>
       prev.map((o) => (o.id === order.id ? { ...o, kitchen_status: "completed" } : o))
     );
@@ -410,7 +422,7 @@ export default function KitchenBoard({
               o.fulfillment === "curbside" && Boolean(o.customer_here_at);
             return (
               <article
-                className={`k-card${freshRef.current.has(o.id) ? " is-new" : ""}${
+                className={`k-card${isNew(o.id) ? " is-new" : ""}${
                   customerHere ? " customer-here" : ""
                 }`}
                 key={o.id}
