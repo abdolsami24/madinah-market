@@ -48,11 +48,21 @@ export async function GET(req: Request) {
     console.error("[kitchen/orders] query failed:", error);
     return NextResponse.json({ error: "Could not load orders." }, { status: 500 });
   }
+  // The board shows SUCCESSFULLY PAID orders only (Sami's rule,
+  // 2026-12-03): unpaid orders — a customer still on the Stripe page,
+  // or an abandoned checkout — never appear here at all, because an
+  // "Awaiting payment" card confuses staff. This is a feed filter
+  // only: the row is untouched, so the moment payment lands the order
+  // appears (and prints / dispatches) exactly like any paid order.
+  // Unpaid records stay visible in Admin → Orders.
+  const visible = (data ?? []).filter(
+    (o) => o.payment_status === "paid" || o.payment_status === "test_paid"
+  );
   // Hide Stripe's internal id from the board payload; staff never need
   // it. One-tap flow: paid orders are presented as "accepted" whatever
   // legacy in-progress status the row still holds (see lib/kitchenStatus)
   // — the database row itself is not rewritten here.
-  const orders = (data ?? []).map((o) => ({
+  const orders = visible.map((o) => ({
     ...o,
     stripe_session_id: undefined,
     kitchen_status: feedKitchenStatus(o),
