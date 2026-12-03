@@ -555,6 +555,16 @@ export default function Storefront({
   const shipdayFreeDelivery =
     shipdayMode &&
     freeDeliveryApplies(subtotal, fees?.free_delivery ?? DEFAULT_FREE_DELIVERY);
+  // Free-delivery hint (owner-approved 2026-12-02): when the promotion is
+  // on and the food subtotal is within $25 of the threshold, the checkout
+  // fee line tells the customer how much more food makes delivery free.
+  // The amounts come from the live admin setting, never hardcoded.
+  const fdCfg = fees?.free_delivery ?? DEFAULT_FREE_DELIVERY;
+  const fdRemainingCents = Math.round(fdCfg.threshold_cents ?? 0) - subtotal;
+  const fdHintCents =
+    fdCfg.enabled && fdRemainingCents > 0 && fdRemainingCents <= 2500
+      ? fdRemainingCents
+      : 0;
   const deliveryFee =
     fulfillment !== "delivery"
       ? 0
@@ -1958,7 +1968,11 @@ export default function Storefront({
                       ? `🎉 Free delivery applied — your order reached ${formatCents(
                           fees?.free_delivery.threshold_cents ?? 0
                         )}!`
-                      : `✅ Delivery fee ${formatCents(shipdayFeeCents)}`}
+                      : `✅ Delivery fee ${formatCents(shipdayFeeCents)}${
+                          fdHintCents
+                            ? ` — add ${formatCents(fdHintCents)} more and your delivery is FREE 🎉`
+                            : ""
+                        }`}
                   </div>
                 ) : (
                   <>
@@ -1969,7 +1983,11 @@ export default function Storefront({
                       ? `🎉 Free delivery applied — your order reached ${formatCents(
                           fees?.free_delivery.threshold_cents ?? 0
                         )}!`
-                      : `✅ Delivery fee ${formatCents(fee.delivery_charge_cents)}`}
+                      : `✅ Delivery fee ${formatCents(fee.delivery_charge_cents)}${
+                          fdHintCents
+                            ? ` — add ${formatCents(fdHintCents)} more and your delivery is FREE 🎉`
+                            : ""
+                        }`}
                     {fee.label ? ` — ${fee.label}` : ""}
                   </div>
                 )}
