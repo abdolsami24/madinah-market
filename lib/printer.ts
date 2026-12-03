@@ -200,7 +200,13 @@ export const MAX_PRINT_ATTEMPTS = 3;
 export const PRINTED_CAP = 300;
 export const REPRINT_DONE_CAP = 100;
 export const REPRINT_QUEUE_CAP = 20;
-export const TICKET_WIDTH = 48;
+// 42, not 48: the printer apps render at a base size that fits ~42
+// monospace chars across the 576-dot paper width; at 48 every long
+// line was shrink-to-fit, which is why tickets printed small and thin
+// (Sami, 2026-12-03). Interim step — the full Flash Order-style ticket
+// redesign (big bold item lines, wrapped details) ships with Kitchen
+// App v1.3.
+export const TICKET_WIDTH = 42;
 const MAX_JOBS_PER_POLL = 20;
 
 export const DEFAULT_BRIDGE_STATE: BridgeState = {
