@@ -24,5 +24,5 @@ export function siteUrl(): string {
   // NEXT_PUBLIC_SITE_URL env var is missing in Vercel, customer and
   // driver links (SMS tracking, printed QR codes) must still point
   // at the real site. The env var wins whenever it is set.
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://www.taqwaacenter.com").replace(/\/$/, "");
+  return (process.env.NEXT_PUBLIC_SITE_URL || "https://www.denverhalal.com").replace(/\/$/, "");
 }

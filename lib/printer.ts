@@ -625,7 +625,7 @@ export function buildTicketText(
   lines.push(
     rule,
     center("MADINAH MARKET"),
-    center("www.taqwaacenter.com"),
+    center("www.denverhalal.com"),
     center("720-763-0786"),
     rule
   );
@@ -733,7 +733,7 @@ export function buildTestTicketText(nowIso: string): string {
   const lines = [
     rule,
     center("MADINAH MARKET"),
-    center("www.taqwaacenter.com"),
+    center("www.denverhalal.com"),
     center("720-763-0786"),
     rule,
     "",
