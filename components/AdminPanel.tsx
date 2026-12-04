@@ -10,7 +10,7 @@
 // security). Every call carries the staff token; the server re-checks
 // the staff role on each request.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents, type MenuItem } from "@/lib/menu";
@@ -379,6 +379,21 @@ export default function AdminPanel() {
   const [oFrom, setOFrom] = useState("");
   const [oTo, setOTo] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const orderDetailRef = useRef<HTMLElement | null>(null);
+
+  // On phone-width screens the order detail card stacks BELOW the
+  // whole order list, so tapping an order looked broken (Sami,
+  // 2026-12-04: "just list, no detail of order"). Bring the detail
+  // into view when an order is picked there; wide screens show it
+  // side by side and need no scrolling.
+  useEffect(() => {
+    if (selectedOrderId == null) return;
+    if (typeof window === "undefined" || window.innerWidth > 860) return;
+    const t = setTimeout(() => {
+      orderDetailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [selectedOrderId]);
 
   // Catalog editor.
   const [catalogTab, setCatalogTab] = useState<"items" | "categories">("items");
@@ -986,7 +1001,7 @@ export default function AdminPanel() {
               {!orders && <p className="ops-muted" style={{ padding: "0.6rem" }}>Loading orders…</p>}
             </div>
           </section>
-          <section className="ops-card">
+          <section className="ops-card" ref={orderDetailRef} style={{ scrollMarginTop: "84px" }}>
             {!selectedOrder && <p className="ops-muted">Pick an order to see its details.</p>}
             {selectedOrder && (
               <div className="ops-editor">
