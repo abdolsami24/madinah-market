@@ -374,7 +374,10 @@ export default function AdminPanel() {
   // Orders browser.
   const [orders, setOrders] = useState<PanelOrder[] | null>(null);
   const [oStatus, setOStatus] = useState("all");
-  const [oPayment, setOPayment] = useState("all");
+  // Default view is PAID orders only (Sami's rule, 2026-12-04): the
+  // everyday list stays clean like the kitchen board; the unpaid
+  // records remain one filter-switch away ("All payments").
+  const [oPayment, setOPayment] = useState("paid");
   const [oQuery, setOQuery] = useState("");
   const [oFrom, setOFrom] = useState("");
   const [oTo, setOTo] = useState("");
