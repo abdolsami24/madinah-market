@@ -1,12 +1,13 @@
 {
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
+    "@vercel/analytics": "^2.0.1",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "stripe": "^17.7.0"
   },
-  "description": "Madinah Bakery & Kabob \u2014 Next.js + TypeScript online ordering system with pickup, delivery (Shipday), Stripe payments, kitchen display, TV board and order tracking.",
+  "description": "Madinah Market — Next.js + TypeScript online ordering system with pickup, delivery (Shipday), Stripe payments, kitchen display, TV board and order tracking.",
   "devDependencies": {
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.0",

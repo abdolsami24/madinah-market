@@ -3,6 +3,7 @@ import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import TopNav from "@/components/TopNav";
+import { Analytics } from "@vercel/analytics/next";
 
 // Lovable look port (2026-11-28): Fraunces for storefront display
 // headings, Inter for body/prices. Exposed as CSS variables that
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <TopNav />
         {children}
         <ServiceWorkerRegister />
+        <Analytics />
       </body>
     </html>
   );
