@@ -196,6 +196,11 @@ interface OverviewData {
   };
   totals: { orders: number; revenue_cents: number; avg_order_cents: number };
   recent: PanelOrder[];
+  audience: {
+    rewards_members: number;
+    members_with_points: number;
+    app_installs: number | null;
+  };
 }
 
 interface ReportsData {
@@ -882,6 +887,17 @@ export default function AdminPanel() {
           {stat("Orders all time", String(overview.totals.orders))}
           {stat("Revenue all time", formatCents(overview.totals.revenue_cents), "paid orders")}
           {stat("Avg order all time", formatCents(overview.totals.avg_order_cents), "paid orders")}
+          {stat("Rewards members", String(overview.audience.rewards_members), "signed-up customers")}
+          {stat("Members with points", String(overview.audience.members_with_points), "earned at least once")}
+          {stat(
+            "Website app installs",
+            overview.audience.app_installs === null
+              ? "—"
+              : String(overview.audience.app_installs),
+            overview.audience.app_installs === null
+              ? "one-time setup pending"
+              : "phones with the site app"
+          )}
         </div>
         <section className="ops-card">
           <h3>Today by status</h3>

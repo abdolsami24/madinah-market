@@ -437,6 +437,43 @@ export default function Storefront({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // PWA install counting (owner stat on Admin → Overview): count each
+  // device once — when the browser fires `appinstalled` (Android /
+  // Chrome), or the first time the site is opened as an installed app
+  // (standalone display mode — also the only signal iOS gives). The
+  // localStorage flag is set BEFORE the report so a failed send never
+  // double-counts later; counting must never disturb shopping.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("mm_install_counted") === "1") return;
+      const report = (kind: "installed" | "standalone") => {
+        try {
+          localStorage.setItem("mm_install_counted", "1");
+        } catch {
+          /* private mode — the report still goes out once per session */
+        }
+        fetch("/api/app-install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind }),
+          keepalive: true,
+        }).catch(() => {});
+      };
+      const standalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      if (standalone) {
+        report("standalone");
+        return;
+      }
+      const onInstalled = () => report("installed");
+      window.addEventListener("appinstalled", onInstalled);
+      return () => window.removeEventListener("appinstalled", onInstalled);
+    } catch {
+      /* counting is optional — shopping is not */
+    }
+  }, []);
+
   // Sign in without leaving checkout (the "Sign in or continue as guest"
   // choice at the top of the checkout panel).
   async function inlineSignIn() {

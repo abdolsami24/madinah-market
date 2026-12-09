@@ -103,6 +103,14 @@ export interface OverviewData {
   };
   totals: { orders: number; revenue_cents: number; avg_order_cents: number };
   recent: PanelOrder[];
+  /** Owner audience counters: signed-up customers, how many of them
+   *  ever earned points, and PWA install count (null until the
+   *  one-time pwa_installs table exists). */
+  audience: {
+    rewards_members: number;
+    members_with_points: number;
+    app_installs: number | null;
+  };
 }
 
 export async function getOverview(): Promise<OverviewData> {
@@ -116,6 +124,7 @@ export async function getOverview(): Promise<OverviewData> {
     },
     totals: { orders: 0, revenue_cents: 0, avg_order_cents: 0 },
     recent: [],
+    audience: { rewards_members: 0, members_with_points: 0, app_installs: null },
   };
   try {
     const supabase = getServiceClient();
@@ -147,6 +156,38 @@ export async function getOverview(): Promise<OverviewData> {
     const all = (allRes.data as { payment_status: string; total_cents: number }[]) ?? [];
     const allPaid = all.filter(isPaid);
     const allRevenue = allPaid.reduce((s, o) => s + o.total_cents, 0);
+    // Audience counters — each fails soft on its own: a missing table
+    // or column degrades that one number, never the whole overview.
+    let rewardsMembers = 0;
+    let membersWithPoints = 0;
+    let appInstalls: number | null = null;
+    try {
+      const prof = await supabase
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("role", "customer");
+      if (!prof.error) rewardsMembers = prof.count ?? 0;
+    } catch {
+      /* keep 0 */
+    }
+    try {
+      const led = await supabase.from("points_ledger").select("user_id").limit(20000);
+      if (!led.error) {
+        membersWithPoints = new Set(
+          ((led.data as { user_id: string }[]) ?? []).map((r) => r.user_id)
+        ).size;
+      }
+    } catch {
+      /* keep 0 */
+    }
+    try {
+      const inst = await supabase
+        .from("pwa_installs")
+        .select("id", { count: "exact", head: true });
+      if (!inst.error) appInstalls = inst.count ?? 0;
+    } catch {
+      /* table not created yet — card shows "setup pending" */
+    }
     return {
       today: {
         date: todayYmd,
@@ -165,6 +206,11 @@ export async function getOverview(): Promise<OverviewData> {
       recent: [...window]
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
         .slice(0, 10),
+      audience: {
+        rewards_members: rewardsMembers,
+        members_with_points: membersWithPoints,
+        app_installs: appInstalls,
+      },
     };
   } catch {
     return empty;
