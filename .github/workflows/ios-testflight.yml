@@ -1,0 +1,75 @@
+name: iOS TestFlight
+
+# Manual run only (Actions tab -> iOS TestFlight -> Run workflow).
+# Requires repo secrets (Sami adds these himself, never in chat):
+#   ASC_KEY_ID       App Store Connect API key ID
+#   ASC_ISSUER_ID    App Store Connect API issuer ID
+#   ASC_PRIVATE_KEY  Full contents of the AuthKey_XXXX.p8 file
+#   APPLE_TEAM_ID    Apple Developer team ID
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate app icon from the website icon
+        run: |
+          sips -z 1024 1024 public/icons/icon-512.png \
+            --out ios-app/DenverHalal/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png
+
+      - name: Generate Xcode project
+        working-directory: ios-app
+        run: xcodegen generate
+
+      - name: Write App Store Connect API key
+        run: |
+          mkdir -p ~/private_keys
+          printf '%s' "${{ secrets.ASC_PRIVATE_KEY }}" \
+            > ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+
+      - name: Archive
+        working-directory: ios-app
+        run: |
+          xcodebuild archive \
+            -project DenverHalal.xcodeproj \
+            -scheme DenverHalal \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/DenverHalal.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} \
+            DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: Export IPA
+        working-directory: ios-app
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/DenverHalal.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}
+
+      - name: Upload to TestFlight
+        run: |
+          xcrun altool --upload-app \
+            -f "$RUNNER_TEMP/export/DenverHalal.ipa" \
+            -t ios \
+            --apiKey ${{ secrets.ASC_KEY_ID }} \
+            --apiIssuer ${{ secrets.ASC_ISSUER_ID }}
