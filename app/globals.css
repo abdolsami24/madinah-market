@@ -1305,6 +1305,33 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
     font-size: 0.875rem;
     flex-shrink: 0;
   }
+  /* Rewards reminder at the top of the bag — one slim line, never a
+     card, so it can't push checkout controls off screen. As a <button>
+     (guest) it jumps to the checkout sign-in box; as a <div> (member)
+     it's the positive "you're earning" line. */
+  .points-nudge {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 0.6rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--terra);
+    border-radius: 12px;
+    background: #fdf3ec;
+    color: var(--terra);
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .points-nudge.ok {
+    border-color: #2e7d4f;
+    background: #edf7f0;
+    color: #2e7d4f;
+    cursor: default;
+  }
   .bag-panel-checkout {
     background: var(--terra);
     color: #FFFEFA;

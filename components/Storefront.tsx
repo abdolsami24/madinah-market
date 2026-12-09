@@ -170,6 +170,10 @@ export default function Storefront({
     car: string;
     /** Scheduled pickup ISO ("" for ASAP) — the banner's ⏰ line. */
     scheduled_for: string;
+    /** Client-side total at placement + whether the order was a guest
+     *  order — drives the banner's earned/missed points line. */
+    total_cents?: number;
+    guest?: boolean;
   } | null>(null);
   const [qrSource, setQrSource] = useState(false);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
@@ -224,6 +228,8 @@ export default function Storefront({
             phone?: string;
             car?: string;
             scheduled_for?: string;
+            total_cents?: number;
+            guest?: boolean;
           };
           if (saved.id === orderParam && saved.fulfillment && saved.phone) {
             setLastOrder({
@@ -232,6 +238,8 @@ export default function Storefront({
               phone: saved.phone,
               car: saved.car ?? "",
               scheduled_for: saved.scheduled_for ?? "",
+              total_cents: saved.total_cents,
+              guest: saved.guest,
             });
           }
         }
@@ -576,6 +584,34 @@ export default function Storefront({
           ? fee.delivery_charge_cents
           : 0;
   const total = subtotal - discountPreview + serviceFeePreview + tax + deliveryFee + tip;
+  // Loyalty earn preview — the same rule the server awards by
+  // (lib/points.ts: floor(total_cents / 200), i.e. 1 point per $2).
+  // Display only; the server recomputes from the final order total.
+  const earnPreview = Math.floor(total / 200);
+  // Slim rewards reminder shown at the top of the bag (panel + checkout
+  // bag step). Guests get a sign-in button that lands on the checkout
+  // sign-in box; members get the positive "you're earning" line.
+  const pointsNudgeJsx =
+    earnPreview > 0 ? (
+      accountEmail ? (
+        <div className="points-nudge ok">
+          ⭐ You&rsquo;re earning {earnPreview} point{earnPreview === 1 ? "" : "s"} on this
+          order ✓
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="points-nudge"
+          onClick={() => {
+            setCheckoutStep(1);
+            setShowCheckout(true);
+          }}
+        >
+          ⭐ Sign in to earn {earnPreview} point{earnPreview === 1 ? "" : "s"} on this
+          order →
+        </button>
+      )
+    ) : null;
 
   // The header bag pill shows "count · subtotal" like the reference
   // site — TopNav has no menu prices, so the subtotal is shared with
@@ -922,11 +958,15 @@ export default function Storefront({
       // Attach the account session (if any) so the order is saved to the
       // customer's history. Guests send no header and stay anonymous.
       const headers: Record<string, string> = { "Content-Type": "application/json" };
+      let orderGuest = true;
       try {
         const client = getBrowserClient();
         const { data } = client ? await client.auth.getSession() : { data: { session: null } };
         const token = data.session?.access_token;
-        if (token) headers.Authorization = `Bearer ${token}`;
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+          orderGuest = false;
+        }
       } catch {
         /* proceed as guest */
       }
@@ -986,6 +1026,8 @@ export default function Storefront({
         phone: phone.trim(),
         car: fulfillment === "curbside" ? car.trim() : "",
         scheduled_for: scheduledFor ?? "",
+        total_cents: total,
+        guest: orderGuest,
       };
       setLastOrder(placed);
       try {
@@ -1444,6 +1486,25 @@ export default function Storefront({
                 carDescription={lastOrder.car || null}
               />
             )}
+            {lastOrder?.id === successOrder &&
+              typeof lastOrder.total_cents === "number" &&
+              Math.floor(lastOrder.total_cents / 200) > 0 && (
+                <>
+                  <br />
+                  {lastOrder.guest ? (
+                    <>
+                      ⭐ You missed {Math.floor(lastOrder.total_cents / 200)} points on
+                      this order — <Link href="/account">create a free account</Link>{" "}
+                      before your next order and start earning money off.
+                    </>
+                  ) : (
+                    <>
+                      ⭐ You earned {Math.floor(lastOrder.total_cents / 200)} points on
+                      this order.
+                    </>
+                  )}
+                </>
+              )}
           </div>
         )}
 
@@ -1569,6 +1630,7 @@ export default function Storefront({
               </p>
             ) : (
               <>
+                {pointsNudgeJsx}
                 <div className="bag-panel-lines">{renderLines(true)}</div>
                 {breakdownJsx}
                 {orderingClosed ? (
@@ -1655,6 +1717,7 @@ export default function Storefront({
                 </div>
                 {lines.length > 0 && (
                   <aside className="bag-summary">
+                    {pointsNudgeJsx}
                     <div className="bag-howto">
                       <h4>How to get it</h4>
                       {reviewSummaryJsx}
@@ -1722,6 +1785,12 @@ export default function Storefront({
             {!formOpen ? (
               <div className="auth-box">
                 <strong>Sign in or continue as guest</strong>
+                {earnPreview > 0 && (
+                  <div className="fee-msg">
+                    ⭐ Sign in to earn {earnPreview} point{earnPreview === 1 ? "" : "s"} on
+                    this order — points turn into money off your food.
+                  </div>
+                )}
                 <div className="toggle-row">
                   <button
                     type="button"
@@ -1786,6 +1855,8 @@ export default function Storefront({
                 <div className="fee-msg ok">
                   ✓ Signed in as {accountEmail} — your saved details are filled in below, and
                   this order will be saved to your account.
+                  {earnPreview > 0 &&
+                    ` It earns you ${earnPreview} point${earnPreview === 1 ? "" : "s"} ⭐.`}
                 </div>
                 <button type="button" className="auth-link" onClick={inlineSignOut}>
                   Not you? Log out
@@ -1794,6 +1865,12 @@ export default function Storefront({
             ) : (
               <div className="auth-box">
                 <span>👤 Checking out as guest · </span>
+                {earnPreview > 0 && (
+                  <span>
+                    ⭐ this order could earn {earnPreview} point
+                    {earnPreview === 1 ? "" : "s"} ·{" "}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="auth-link"
