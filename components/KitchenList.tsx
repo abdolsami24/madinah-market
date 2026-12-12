@@ -622,16 +622,15 @@ export default function KitchenList({
                     : (detail.shipday_status ?? "not sent")}
                 </div>
               )}
+              {/* Sami's rule (2026-12-11): employees/kitchen see items
+                  + TOTAL only, no itemized prices or breakdown. */}
               <ul className="k-items">
                 {(detail.items_json ?? []).map((l, i) => (
                   <li key={i}>
-                    {l.qty} × {l.name} — {formatCents(l.line_total_cents)}
+                    {l.qty} × {l.name}
                     {(l.options ?? []).map((opt) => (
                       <div className="k-opt" key={`${opt.group}::${opt.name}`}>
                         + {opt.name}
-                        {opt.price_delta_cents > 0
-                          ? ` (${formatCents(opt.price_delta_cents)})`
-                          : ""}
                       </div>
                     ))}
                     {l.instructions && (
@@ -641,46 +640,6 @@ export default function KitchenList({
                 ))}
               </ul>
               <div className="k-money">
-                <div className="row">
-                  <span>Subtotal</span>
-                  <span>{formatCents(detail.subtotal_cents)}</span>
-                </div>
-                {detail.discount_cents > 0 && (
-                  <div className="row">
-                    <span>⭐ Loyalty discount</span>
-                    <span>−{formatCents(detail.discount_cents)}</span>
-                  </div>
-                )}
-                {(detail.service_fee_cents ?? 0) > 0 && (
-                  <div className="row">
-                    <span>Service fee</span>
-                    <span>{formatCents(detail.service_fee_cents ?? 0)}</span>
-                  </div>
-                )}
-                <div className="row">
-                  <span>Tax</span>
-                  <span>{formatCents(detail.tax_cents)}</span>
-                </div>
-                {detail.fulfillment === "delivery" &&
-                  (detail.free_delivery ||
-                    detail.delivery_fee_cents + (detail.delivery_markup_cents ?? 0) > 0) && (
-                    <div className="row">
-                      <span>Delivery fee</span>
-                      <span>
-                        {detail.free_delivery
-                          ? "FREE"
-                          : formatCents(
-                              detail.delivery_fee_cents + (detail.delivery_markup_cents ?? 0)
-                            )}
-                      </span>
-                    </div>
-                  )}
-                {detail.tip_cents > 0 && (
-                  <div className="row">
-                    <span>Tip</span>
-                    <span>{formatCents(detail.tip_cents)}</span>
-                  </div>
-                )}
                 <div className="row grand">
                   <span>TOTAL</span>
                   <span>{formatCents(detail.total_cents)}</span>

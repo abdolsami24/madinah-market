@@ -678,43 +678,23 @@ export function buildTicketText(
     lines.push(...wrap(`NOTE: ${order.note.trim()}`));
   }
   lines.push(dash);
+  // Sami's rule (2026-12-11): employees/kitchen see the items and the
+  // order TOTAL only — no itemized prices, no subtotal/tax/fee/tip
+  // breakdown on the kitchen ticket. Customers still see full detail
+  // on the website and in their order email.
   for (const line of order.items_json ?? []) {
     const num = line.id ? numbers?.[line.id] : undefined;
     const name =
       num && !line.name.startsWith("#") ? `${num} ${line.name}` : line.name;
-    lines.push(...moneyRow(`${line.qty} x ${name}`, formatCents(line.line_total_cents)));
+    lines.push(...wrap(`${line.qty} x ${name}`));
     for (const opt of line.options ?? []) {
-      lines.push(
-        ...moneyRow(
-          `  + ${opt.name}`,
-          formatCents((opt.price_delta_cents ?? 0) * line.qty)
-        )
-      );
+      lines.push(...wrap(`+ ${opt.name}`, 2, 4));
     }
     if (line.instructions?.trim()) {
       lines.push(...wrap(`NOTE: ${line.instructions.trim()}`, 2, 4));
     }
   }
   lines.push(dash);
-  lines.push(...moneyRow("Subtotal", formatCents(order.subtotal_cents)));
-  if ((order.discount_cents ?? 0) > 0) {
-    lines.push(...moneyRow("Loyalty discount", `-${formatCents(order.discount_cents ?? 0)}`));
-  }
-  if ((order.service_fee_cents ?? 0) > 0) {
-    lines.push(...moneyRow("Service fee", formatCents(order.service_fee_cents ?? 0)));
-  }
-  lines.push(...moneyRow("Tax", formatCents(order.tax_cents)));
-  if (order.fulfillment === "delivery") {
-    const charge = order.free_delivery
-      ? 0
-      : order.delivery_fee_cents + (order.delivery_markup_cents ?? 0);
-    lines.push(
-      ...moneyRow("Delivery fee", order.free_delivery ? "FREE" : formatCents(charge))
-    );
-  }
-  if (order.tip_cents > 0) {
-    lines.push(...moneyRow("Tip", formatCents(order.tip_cents)));
-  }
   lines.push(...moneyRow("TOTAL", formatCents(order.total_cents)));
   // House Delivery ONLY (Sami's rule — DoorDash/Shipday tickets
   // never carry a QR): the driver scans this code on the paper
