@@ -32,7 +32,6 @@ export interface NotifyOrder {
 }
 
 export async function notifyOwner(order: NotifyOrder): Promise<void> {
-  const to = process.env.OWNER_NOTIFICATION_EMAIL || "Abdolsami@yahoo.com";
   const subject = `Madinah Market — New ${order.fulfillment} order #${order.id} (${formatCents(
     order.total_cents
   )})`;
@@ -71,6 +70,12 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
     .filter(Boolean)
     .join("\n");
 
+  await sendOwnerEmail(subject, text);
+}
+
+/** Send a plain-text email to the owner (order alerts, daily report). */
+export async function sendOwnerEmail(subject: string, text: string): Promise<void> {
+  const to = process.env.OWNER_NOTIFICATION_EMAIL || "Abdolsami@yahoo.com";
   const apiUrl = process.env.EMAIL_API_URL;
   const apiKey = process.env.EMAIL_API_KEY;
   const from = process.env.EMAIL_FROM || "Madinah Market <orders@taqwaacenter.com>";
