@@ -10,5 +10,7 @@
 	<true/>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
+<key>teamID</key>
+<string>8ZR58MGRVR</string>
 </dict>
 </plist>
