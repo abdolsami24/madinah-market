@@ -2,7 +2,8 @@
 
 // Kitchen LIST view — the default face of /kitchen (owner's design,
 // 2026-11-26, GloriaFood-style orders list): one big tappable row per
-// order under All · In progress · Ready tabs, tap a row for the full
+// order under Orders · Ready · Completed tabs (owner, 2026-12-12:
+// exactly three panels, no All / In progress), tap a row for the full
 // order detail, with the board's one-tap Ready and a bridge Reprint.
 //
 // It deliberately mirrors KitchenBoard's plumbing — the same Supabase
@@ -69,14 +70,14 @@ interface KitchenOrder {
   created_at: string;
 }
 
-type Tab = "all" | "progress" | "ready";
+type Tab = "orders" | "ready" | "completed";
 
 function isPaid(o: KitchenOrder): boolean {
   return o.payment_status === "paid" || o.payment_status === "test_paid";
 }
 
 function isInProgress(o: KitchenOrder): boolean {
-  return isPaid(o) && o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled";
+  return isPaid(o) && o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled" && o.kitchen_status !== "cleared";
 }
 
 function fulfillmentLabel(o: KitchenOrder): string {
@@ -147,7 +148,7 @@ export default function KitchenList({
   const [loginError, setLoginError] = useState("");
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [alertsOn, setAlertsOn] = useState(false);
-  const [tab, setTab] = useState<Tab>("all");
+  const [tab, setTab] = useState<Tab>("orders");
   const [detailId, setDetailId] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Reprint feedback for the detail view: a short note under the
@@ -233,7 +234,7 @@ export default function KitchenList({
       }
       if (!firstLoadRef.current && fresh.length > 0) {
         for (const o of fresh) {
-          if (o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled") {
+          if (o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled" && o.kitchen_status !== "cleared") {
             freshRef.current.add(o.id);
             freshAtRef.current.set(o.id, Date.now());
           }
@@ -241,7 +242,7 @@ export default function KitchenList({
         if (
           alertsOn &&
           fresh.some(
-            (o) => o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled"
+            (o) => o.kitchen_status !== "completed" && o.kitchen_status !== "cancelled" && o.kitchen_status !== "cleared"
           )
         ) {
           chime();
@@ -378,7 +379,10 @@ export default function KitchenList({
     }
     setClearConfirmOpen(false);
     setDetailId(null);
-    setOrders((prev) => prev.filter((o) => o.id !== order.id));
+    // Cleared = moved to the Completed tab (owner, 2026-12-12), not gone.
+    setOrders((prev) =>
+      prev.map((o) => (o.id === order.id ? { ...o, kitchen_status: "cleared" } : o))
+    );
     fetchOrders();
   }
 
@@ -405,8 +409,10 @@ export default function KitchenList({
         setListMsg({ ok: false, text: err });
         return;
       }
-      setListMsg({ ok: true, text: `Order #${order.id} cleared ✓` });
-      setOrders((prev) => prev.filter((o) => o.id !== order.id));
+      setListMsg({ ok: true, text: `Order #${order.id} moved to Completed ✓` });
+      setOrders((prev) =>
+        prev.map((o) => (o.id === order.id ? { ...o, kitchen_status: "cleared" } : o))
+      );
       fetchOrders();
     })();
   }
@@ -518,7 +524,7 @@ export default function KitchenList({
               setReprintNote(null);
             }}
           >
-            ← All orders
+            ← Orders
           </button>
           {!detail ? (
             <p style={{ marginTop: "1.5rem" }}>
@@ -548,6 +554,8 @@ export default function KitchenList({
               <div className="kl-detail-status">
                 {detail.kitchen_status === "cancelled" ? (
                   <span className="kl-pill cancelled">✖ Cancelled</span>
+                ) : detail.kitchen_status === "cleared" ? (
+                  <span className="kl-pill ready">✔ Completed</span>
                 ) : detail.kitchen_status === "completed" ? (
                   <span className="kl-pill ready">✔ Ready</span>
                 ) : isPaid(detail) ? (
@@ -646,7 +654,7 @@ export default function KitchenList({
                 </div>
               </div>
               <div className="kl-detail-actions">
-                {isPaid(detail) && detail.kitchen_status !== "completed" && detail.kitchen_status !== "cancelled" && (
+                {isPaid(detail) && detail.kitchen_status !== "completed" && detail.kitchen_status !== "cancelled" && detail.kitchen_status !== "cleared" && (
                   <button
                     type="button"
                     className="kl-ready-btn"
@@ -657,6 +665,11 @@ export default function KitchenList({
                 )}
                 {detail.kitchen_status === "completed" && (
                   <div className="kl-done-note">✔ This order is ready / completed.</div>
+                )}
+                {detail.kitchen_status === "cleared" && (
+                  <div className="kl-done-note">
+                    ✔ Completed — stays here until 9:00 PM tonight.
+                  </div>
                 )}
                 {isPaid(detail) && detail.kitchen_status !== "cancelled" && (
                   <>
@@ -681,7 +694,7 @@ export default function KitchenList({
                     the order is paid.
                   </div>
                 )}
-                {detail.kitchen_status !== "cancelled" && (
+                {detail.kitchen_status !== "cancelled" && detail.kitchen_status !== "cleared" && (
                   <button
                     type="button"
                     className="kl-clear-btn"
@@ -690,7 +703,7 @@ export default function KitchenList({
                       setClearConfirmOpen(true);
                     }}
                   >
-                    🧹 Clear order — remove from this screen
+                    🧹 Clear order — move to Completed
                   </button>
                 )}
               </div>
@@ -705,8 +718,9 @@ export default function KitchenList({
               >
                 <p className="k-confirm-title">Clear order #{detail.id}?</p>
                 <p>
-                  Remove this order from the kitchen screen? It stays in
-                  Admin and reports — nothing is deleted.
+                  Move this order to the Completed tab? It stays there
+                  until 9:00 PM tonight, and in Admin and reports forever
+                  — nothing is deleted.
                 </p>
                 {clearError && <p className="k-confirm-err">{clearError}</p>}
                 <div className="k-confirm-actions">
@@ -736,28 +750,31 @@ export default function KitchenList({
   }
 
   // ---- list view -----------------------------------------------------------------
-  const base = orders.filter((o) => o.kitchen_status !== "cancelled");
+  const base = orders.filter(
+    (o) => o.kitchen_status !== "cancelled" && o.kitchen_status !== "cleared"
+  );
   const inProgress = base.filter(isInProgress);
   const readyList = base.filter((o) => o.kitchen_status === "completed");
+  const completedList = orders.filter((o) => o.kitchen_status === "cleared");
   const byNewest = (a: KitchenOrder, b: KitchenOrder) =>
     Date.parse(b.created_at) - Date.parse(a.created_at);
   const shown =
-    tab === "progress"
+    tab === "orders"
       ? [...inProgress].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
       : tab === "ready"
         ? [...readyList].sort(byNewest)
-        : [...base].sort(byNewest);
+        : [...completedList].sort(byNewest);
   const counts: Record<Tab, number> = {
-    all: base.length,
-    progress: inProgress.length,
+    orders: inProgress.length,
     ready: readyList.length,
+    completed: completedList.length,
   };
   const emptyText =
-    tab === "progress"
-      ? "No orders in progress."
+    tab === "orders"
+      ? "No orders waiting."
       : tab === "ready"
         ? "No ready orders yet today."
-        : "No orders yet today.";
+        : "No completed orders yet today.";
 
   return (
     <div className="kitchen-body">
@@ -766,9 +783,9 @@ export default function KitchenList({
         <div className="kl-tabs" role="tablist" aria-label="Order lists">
           {(
             [
-              ["all", "All"],
-              ["progress", "In progress"],
+              ["orders", "Orders"],
               ["ready", "Ready"],
+              ["completed", "Completed"],
             ] as [Tab, string][]
           ).map(([key, label]) => (
             <button
@@ -839,7 +856,9 @@ export default function KitchenList({
                     >
                       {fulfillmentLabel(o)}
                     </span>
-                    {o.kitchen_status === "completed" ? (
+                    {o.kitchen_status === "cleared" ? (
+                      <span className="kl-pill ready">✔ Completed</span>
+                    ) : o.kitchen_status === "completed" ? (
                       <span className="kl-pill ready">✔ Ready</span>
                     ) : isPaid(o) ? (
                       <span className="kl-pill progress">✔ Accepted</span>
@@ -872,7 +891,7 @@ export default function KitchenList({
                 </div>
                 <div className="kl-row-side">
                   <span className="kl-total">{formatCents(o.total_cents)}</span>
-                  {o.kitchen_status === "completed" ? (
+                  {o.kitchen_status === "completed" || o.kitchen_status === "cleared" ? (
                     <span className="kl-row-time">
                       {new Date(o.created_at).toLocaleTimeString()}
                     </span>

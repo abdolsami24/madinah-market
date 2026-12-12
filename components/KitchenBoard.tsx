@@ -349,7 +349,10 @@ export default function KitchenBoard({
   // completed (staff request) and move to the "Completed today" section
   // below; cancelled orders stay hidden entirely.
   const visible = orders.filter(
-    (o) => o.kitchen_status !== "cancelled" && o.kitchen_status !== "completed"
+    (o) =>
+      o.kitchen_status !== "cancelled" &&
+      o.kitchen_status !== "completed" &&
+      o.kitchen_status !== "cleared"
   );
   const doneToday = orders.filter((o) => o.kitchen_status === "completed");
 

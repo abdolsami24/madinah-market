@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
 import { feedKitchenStatus } from "@/lib/kitchenStatus";
 import { sweepAutoReady } from "@/lib/autoReady";
+import { denverParts } from "@/lib/hours";
 
 export const dynamic = "force-dynamic";
 
@@ -37,13 +38,13 @@ export async function GET(req: Request) {
     // branch is what keeps it on the board. Past orders satisfy
     // neither branch and drop off as before.
     .or(`created_at.gte.${startIso},scheduled_for.gte.${startIso}`)
-    // "Clear orders" (2026-11-26): orders staff cleared from the
-    // kitchen screen (POST /api/kitchen/clear) never come back into
-    // the feed — on any device, after any reload. The rows themselves
-    // stay in the database for Admin and reports.
-    .neq("kitchen_status", "cleared")
+    // Cleared orders DO come back now (owner, 2026-12-12): clearing
+    // from Ready moves the order to the Completed tab instead of
+    // making it disappear, so staff can look back at it if something
+    // happens. The Completed tab empties itself at 9 PM Denver (see
+    // the filter below); rows stay in Admin and reports forever.
     .order("created_at", { ascending: false })
-    .limit(100);
+    .limit(200);
   if (error) {
     console.error("[kitchen/orders] query failed:", error);
     return NextResponse.json({ error: "Could not load orders." }, { status: 500 });
@@ -55,9 +56,18 @@ export async function GET(req: Request) {
   // only: the row is untouched, so the moment payment lands the order
   // appears (and prints / dispatches) exactly like any paid order.
   // Unpaid records stay visible in Admin → Orders.
-  const visible = (data ?? []).filter(
-    (o) => o.payment_status === "paid" || o.payment_status === "test_paid"
-  );
+  const nowParts = denverParts(new Date());
+  const visible = (data ?? []).filter((o) => {
+    if (o.payment_status !== "paid" && o.payment_status !== "test_paid") return false;
+    if (o.kitchen_status === "cleared") {
+      // Completed tab (owner, 2026-12-12): cleared orders stay
+      // visible for the rest of the Denver day, then go away at
+      // 9:00 PM Denver. Yesterday's cleared orders never return.
+      if (nowParts.minutes >= 21 * 60) return false;
+      if (denverParts(new Date(o.created_at)).ymd !== nowParts.ymd) return false;
+    }
+    return true;
+  });
   // Hide Stripe's internal id from the board payload; staff never need
   // it. One-tap flow: paid orders are presented as "accepted" whatever
   // legacy in-progress status the row still holds (see lib/kitchenStatus)
