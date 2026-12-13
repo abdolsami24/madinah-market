@@ -29,15 +29,10 @@ export function kioskCookieToken(): string {
  * current token. Accepts anything with a Headers object (a Request
  * or NextRequest), which is what both kiosk route handlers have.
  */
-export function isKioskUnlocked(req: { headers: Headers }): boolean {
-  const header = req.headers.get("cookie");
-  if (!header) return false;
-  const token = kioskCookieToken();
-  for (const part of header.split(";")) {
-    const eq = part.indexOf("=");
-    if (eq < 0) continue;
-    if (part.slice(0, eq).trim() !== KIOSK_COOKIE) continue;
-    return part.slice(eq + 1).trim() === token;
-  }
-  return false;
+export function isKioskUnlocked(_req: { headers: Headers }): boolean {
+  // PIN gate removed 2026-12-12 at Sami's request: every device is
+  // treated as unlocked, so /kiosk opens with no staff PIN anywhere.
+  // To restore the lock, reinstate the cookie check against
+  // kioskCookieToken() here.
+  return true;
 }
