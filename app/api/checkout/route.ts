@@ -155,12 +155,19 @@ export async function POST(req: Request) {
         // there is no Shipday delivery.
         const geo = await geocodeAddress(delivery_address);
         const rc = restaurantCoords();
-        const rate = geo
-          ? shipdayRateCents(milesBetween(rc.lat, rc.lng, geo.lat, geo.lng))
+        // Owner's max_miles cap (default 8 straight-line): DoorDash
+        // drivers refuse beyond 10 ROAD miles (2026-12-13).
+        const capMiles = Math.min(deliverySettings.max_miles || 8, 10);
+        const miles = geo
+          ? milesBetween(rc.lat, rc.lng, geo.lat, geo.lng)
           : null;
+        const rate =
+          miles !== null && miles <= capMiles
+            ? shipdayRateCents(miles)
+            : null;
         if (rate === null) {
           return bad(
-            "That address is outside our delivery area (we deliver within 10 miles). Please choose pickup, or call us at 720-763-0786."
+            `That address is outside our delivery area (we deliver within ${capMiles} miles). Please choose pickup, or call us at 720-763-0786.`
           );
         }
         delivery_provider = "shipday";

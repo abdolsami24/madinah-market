@@ -356,10 +356,13 @@ export async function createDeliveryQuote(input: {
 
   // 3) Shipday — priced by distance at the DoorDash rate (Sami's
   // decision, 2026-12-02: mirror the fees DoorDash charges,
-  // exactly), capped at 10 miles (shipdayRateCents — Shipday's
-  // third-party DoorDash drivers go no farther). Beyond that
-  // Shipday cannot serve either and the outcome below is 'far'.
-  if (settings.shipday_enabled) {
+  // exactly). Cap is the owner's max_miles setting (default 8
+  // straight-line miles): Shipday's DoorDash drivers refuse
+  // beyond 10 ROAD miles, and straight-line distance understates
+  // road distance, so quoting up to 10 straight-line miles let
+  // through orders DoorDash then rejected (2026-12-13).
+  const shipdayMaxMiles = Math.min(maxMiles, SHIPDAY_MAX_MILES);
+  if (settings.shipday_enabled && miles <= shipdayMaxMiles) {
     const fee = shipdayRateCents(miles);
     if (fee !== null) {
       return storeLocalQuote({
@@ -377,7 +380,7 @@ export async function createDeliveryQuote(input: {
   const limit = Math.max(
     settings.house_enabled ? houseMaxMiles(settings.house_tiers) : 0,
     settings.doordash_enabled ? maxMiles : 0,
-    settings.shipday_enabled ? SHIPDAY_MAX_MILES : 0
+    settings.shipday_enabled ? shipdayMaxMiles : 0
   );
   return {
     ok: false,
