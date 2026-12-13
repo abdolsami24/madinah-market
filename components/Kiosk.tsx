@@ -39,6 +39,7 @@ import { formatCents, type MenuItem } from "@/lib/menu";
 import { optionsSignature, type SelectedOption } from "@/lib/menuOptions";
 import { computeServiceFeeCents, type ServiceFeeConfig } from "@/lib/feePricing";
 import { taxFor } from "@/lib/pricing";
+import { KIOSK_ATTRACT_AD } from "@/lib/kioskAttractAd";
 
 interface CartLine {
   key: string;
@@ -554,27 +555,19 @@ export default function Kiosk({
             }}
             aria-label="Tap to order"
           >
-            {attractPhotos.length > 0 && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                className="kiosk-attract-photo"
-                src={attractPhotos[attractIdx % attractPhotos.length]}
-                alt=""
-              />
-            )}
-            <span className="kiosk-attract-shade" />
+            {/* Owner ad artwork fills the top; navy space below holds
+                the flashing Tap to Order + website (2026-12-12). */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              className="kiosk-attract-ad"
+              src={KIOSK_ATTRACT_AD}
+              alt=""
+            />
             <span className="kiosk-attract-copy">
-              <span className="kiosk-brand">MADINAH MARKET</span>
-              <span className="kiosk-attract-sub">
-                Aurora, Colorado · 100% Halal
-              </span>
               <span className="kiosk-tap">Tap to Order</span>
-              <span className="kiosk-attract-hint">
-                Kabobs · Platters · Sandwiches — made fresh to order
+              <span className="kiosk-attract-site">
+                www.denverhalal.com
               </span>
-            </span>
-            <span className="kiosk-attract-foot">
-              3126 S Parker Rd, Aurora, CO · 720-763-0786
             </span>
           </button>
           {checkIn ? (
