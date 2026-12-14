@@ -157,13 +157,10 @@ export default function KitchenList({
   const [reprintBusyUntil, setReprintBusyUntil] = useState(0);
   // Per-order clear state: the detail view's confirm dialog, and the
   // Ready rows' two-tap guard (armed id auto-disarms after ~3 s).
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
-  const [armedClearId, setArmedClearId] = useState<number | null>(null);
   const [rowClearBusyId, setRowClearBusyId] = useState<number | null>(null);
   const [listMsg, setListMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenPaidRef = useRef<Set<number>>(new Set());
   const freshRef = useRef<Set<number>>(new Set());
   // NEW badge expiry (Sami's rule, 2026-12-03): the badge + highlight
@@ -200,13 +197,6 @@ export default function KitchenList({
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
-
-  // Never leave the quick-clear arm timer dangling after unmount.
-  useEffect(() => {
-    return () => {
-      if (armTimerRef.current) clearTimeout(armTimerRef.current);
-    };
   }, []);
 
   async function login(e: React.FormEvent) {
@@ -377,7 +367,6 @@ export default function KitchenList({
       setClearError(err);
       return;
     }
-    setClearConfirmOpen(false);
     setDetailId(null);
     // Cleared = moved to the Completed tab (owner, 2026-12-12), not gone.
     setOrders((prev) =>
@@ -386,20 +375,12 @@ export default function KitchenList({
     fetchOrders();
   }
 
-  // Ready-row quick clear: first tap arms the button ("Sure?") for
-  // ~3 seconds, second tap clears — no modal, no accidental clears.
+  // Ready-row quick clear: one tap clears (owner, 2026-12-14).
   // Only Ready rows render this button; live orders are cleared from
   // the detail view, deliberately.
   function armOrClearRow(order: KitchenOrder) {
+    // One tap clears (owner, 2026-12-14: no extra confirm step).
     if (rowClearBusyId !== null) return;
-    if (armedClearId !== order.id) {
-      setArmedClearId(order.id);
-      if (armTimerRef.current) clearTimeout(armTimerRef.current);
-      armTimerRef.current = setTimeout(() => setArmedClearId(null), 3000);
-      return;
-    }
-    if (armTimerRef.current) clearTimeout(armTimerRef.current);
-    setArmedClearId(null);
     setRowClearBusyId(order.id);
     setListMsg(null);
     void (async () => {
@@ -500,8 +481,7 @@ export default function KitchenList({
             // feed no longer returns them — empty locally at once,
             // close any open detail, then refetch to confirm.
             setDetailId(null);
-            setClearConfirmOpen(false);
-            setOrders([]);
+                    setOrders([]);
             fetchOrders();
           }}
         />
@@ -698,52 +678,16 @@ export default function KitchenList({
                   <button
                     type="button"
                     className="kl-clear-btn"
-                    onClick={() => {
-                      setClearError(null);
-                      setClearConfirmOpen(true);
-                    }}
+                    disabled={clearBusy}
+                    onClick={() => clearFromDetail(detail)}
                   >
-                    🧹 Clear order — move to Completed
+                    {clearBusy ? "Clearing…" : "🧹 Clear order — move to Completed"}
                   </button>
                 )}
               </div>
             </div>
           )}
-          {clearConfirmOpen && detail && (
-            <div className="k-confirm-backdrop">
-              <div
-                className="k-confirm"
-                role="alertdialog"
-                aria-label={`Clear order #${detail.id}`}
-              >
-                <p className="k-confirm-title">Clear order #{detail.id}?</p>
-                <p>
-                  Move this order to the Completed tab? It stays there
-                  until 9:00 PM tonight, and in Admin and reports forever
-                  — nothing is deleted.
-                </p>
-                {clearError && <p className="k-confirm-err">{clearError}</p>}
-                <div className="k-confirm-actions">
-                  <button
-                    type="button"
-                    className="k-btn"
-                    disabled={clearBusy}
-                    onClick={() => setClearConfirmOpen(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="k-btn warn"
-                    disabled={clearBusy}
-                    onClick={() => clearFromDetail(detail)}
-                  >
-                    {clearBusy ? "Clearing…" : "Clear order"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+          {clearError && <p className="k-confirm-err">{clearError}</p>}
         </div>
       </div>
     );
@@ -796,7 +740,6 @@ export default function KitchenList({
               className={`kl-tab${tab === key ? " on" : ""}`}
               onClick={() => {
                 setTab(key);
-                setArmedClearId(null);
                 setListMsg(null);
               }}
             >
@@ -903,7 +846,7 @@ export default function KitchenList({
                   {tab === "ready" && (
                     <button
                       type="button"
-                      className={`kl-row-clear${armedClearId === o.id ? " armed" : ""}`}
+                      className="kl-row-clear"
                       disabled={rowClearBusyId === o.id}
                       aria-label={`Clear order #${o.id} from this screen`}
                       onClick={(e) => {
@@ -913,9 +856,7 @@ export default function KitchenList({
                     >
                       {rowClearBusyId === o.id
                         ? "Clearing…"
-                        : armedClearId === o.id
-                          ? "Sure?"
-                          : "🧹 Clear"}
+                        : "🧹 Clear"}
                     </button>
                   )}
                 </div>
