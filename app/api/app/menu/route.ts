@@ -13,7 +13,13 @@ export async function GET() {
   const menu = await getDbMenu();
   const items = menu.items.map((item) => ({
     ...item,
-    image: item.image ? `${SITE}${item.image}` : item.image,
+    // Same website photos, resized small (14 KB vs ~500 KB) so the app
+    // menu loads fast instead of showing placeholders.
+    image: item.image
+      ? item.image.startsWith("/")
+        ? `${SITE}/_next/image?url=${encodeURIComponent(item.image)}&w=384&q=75`
+        : item.image
+      : item.image,
   }));
   return NextResponse.json(
     { categories: menu.categories, items },
