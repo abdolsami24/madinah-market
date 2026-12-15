@@ -60,14 +60,14 @@ struct CheckoutView: View {
             } else if cart.lines.isEmpty {
                 Text("Your bag is empty.").foregroundStyle(.secondary)
             } else {
-                form
+                checkoutForm
             }
         }
         .navigationTitle("Checkout")
         .task { await session.loadConfig(); await session.refreshAccount() }
     }
 
-    private var form: some View {
+    private var checkoutForm: some View {
         Form {
             Section("Bag") {
                 ForEach(cart.lines) { line in
