@@ -22,7 +22,6 @@ struct CheckoutView: View {
     @State private var message: String?
     @State private var busy = false
     @State private var paymentSheet: PaymentSheet?
-    @State private var showPayment = false
     @State private var pendingOrderID: Int?
     @State private var pendingIntentID: String?
     @State private var pointsToEarn = 0
@@ -60,26 +59,7 @@ struct CheckoutView: View {
         .task { await session.loadConfig(); await session.refreshAccount() }
     }
 
-    @ViewBuilder
     private var form: some View {
-        if let paymentSheet {
-            formContent
-                .paymentSheet(isPresented: $showPayment, paymentSheet: paymentSheet) { result in
-                    switch result {
-                    case .completed:
-                        Task { await confirmPayment() }
-                    case .canceled:
-                        message = "Payment canceled — your bag is saved."
-                    case .failed(let error):
-                        message = error.localizedDescription
-                    }
-                }
-        } else {
-            formContent
-        }
-    }
-
-    private var formContent: some View {
         Form {
             Section("Bag") {
                 ForEach(cart.lines) { line in
@@ -235,9 +215,33 @@ struct CheckoutView: View {
             config.merchantDisplayName = "Madinah Market"
             config.applePay = .init(merchantId: session.config?.applePayMerchantID ?? "merchant.com.denverhalal.app",
                                     merchantCountryCode: "US")
-            paymentSheet = PaymentSheet(paymentIntentClientSecret: secret, configuration: config)
-            showPayment = true
+            let sheet = PaymentSheet(paymentIntentClientSecret: secret, configuration: config)
+            paymentSheet = sheet
+            present(sheet)
         } catch { message = error.localizedDescription }
+    }
+
+    // Present via UIKit: the SwiftUI .paymentSheet modifier needs a
+    // non-optional sheet, and swapping view identity to add it
+    // prevented presentation.
+    private func present(_ sheet: PaymentSheet) {
+        DispatchQueue.main.async {
+            guard let scene = UIApplication.shared.connectedScenes
+                    .compactMap({ $0 as? UIWindowScene }).first,
+                  var top = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            else { message = "Could not open payment. Please try again."; return }
+            while let presented = top.presentedViewController { top = presented }
+            sheet.present(from: top) { result in
+                switch result {
+                case .completed:
+                    Task { await confirmPayment() }
+                case .canceled:
+                    message = "Payment canceled — your bag is saved."
+                case .failed(let error):
+                    message = error.localizedDescription
+                }
+            }
+        }
     }
 
     private func confirmPayment() async {
