@@ -81,6 +81,31 @@ export interface FreshKdsOrder {
   freshkds_status?: string | null;
 }
 
+
+/**
+ * Fresh KDS displays the timestamp's wall-clock as-is (it ignores the
+ * UTC "Z"), so send Denver local time WITH its offset — otherwise a
+ * 1:46 PM Denver order shows as 8:46 PM on the kitchen screen.
+ */
+export function denverOffsetIso(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Denver", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((x) => x.type === t)?.value ?? "00";
+  const wallAsUtc = Date.UTC(+get("year"), +get("month") - 1, +get("day"),
+    +get("hour"), +get("minute"), +get("second"));
+  const offsetMin = Math.round((wallAsUtc - date.getTime()) / 60000);
+  const sign = offsetMin < 0 ? "-" : "+";
+  const abs = Math.abs(offsetMin);
+  const oh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const om = String(abs % 60).padStart(2, "0");
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}${sign}${oh}:${om}`;
+}
+
 export function freshkdsConfigured(): boolean {
   return Boolean(process.env.FRESHKDS_TOKEN);
 }
@@ -227,7 +252,7 @@ export function buildFreshKdsPayload(
     // Appended to the displayed order name by Fresh KDS — lets the
     // kitchen match the screen card to our order number.
     checkNumber: String(order.id),
-    time: order.created_at || new Date().toISOString(),
+    time: denverOffsetIso(order.created_at || new Date().toISOString()),
     // "Pickup" | "Curbside" | "Delivery" (lib/fulfillment) — curbside
     // orders ride to the screens as Curbside, with no delivery data.
     mode: freshKdsMode(order.fulfillment),
@@ -267,7 +292,7 @@ export function buildFreshKdsPayload(
     payload.deliveryAddress = order.delivery_address;
   }
   if (order.scheduled_for) {
-    payload.pickupTime = order.scheduled_for;
+    payload.pickupTime = denverOffsetIso(order.scheduled_for);
   }
   if (isDelivery && order.delivery_external_id) {
     payload.deliveryService = {
