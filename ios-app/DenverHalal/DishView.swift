@@ -28,7 +28,33 @@ struct DishView: View {
         NavigationStack {
             Form {
                 Section {
-                    if let d = item.description, !d.isEmpty { Text(d) }
+                    AsyncImage(url: item.imageURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFill()
+                        default:
+                            ZStack {
+                                Theme.cream
+                                Image(systemName: "fork.knife")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(Theme.terracotta)
+                            }
+                        }
+                    }
+                    .frame(height: 200)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .listRowInsets(EdgeInsets())
+                    HStack {
+                        Text(item.name).font(.title3).bold()
+                        Spacer()
+                        Text(item.priceText).font(.title3).bold()
+                            .foregroundStyle(Theme.terracotta)
+                    }
+                    if let d = item.description, !d.isEmpty {
+                        Text(d).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text("Quantity")
                         Spacer()
@@ -52,6 +78,8 @@ struct DishView: View {
                                 HStack {
                                     Image(systemName: selected.contains(key(group, choice))
                                           ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(selected.contains(key(group, choice))
+                                                         ? Theme.terracotta : .secondary)
                                     Text(choice.name).foregroundStyle(.primary)
                                     Spacer()
                                     if choice.hidePrice != true && choice.priceDeltaCents != 0 {

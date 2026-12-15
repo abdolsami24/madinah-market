@@ -136,14 +136,28 @@ struct CheckoutView: View {
                 HStack { Text("Estimated total").bold(); Spacer()
                     Text(centsText(estimateCents)).bold() }
                 if let message { Text(message).foregroundStyle(.red) }
-                Button {
-                    Task { await placeOrder() }
-                } label: {
-                    if busy { ProgressView() }
-                    else { Text("Pay with Apple Pay / Card").font(.headline) }
-                }
-                .disabled(busy)
             }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                Task { await placeOrder() }
+            } label: {
+                if busy { ProgressView().tint(.white) }
+                else {
+                    Text("Pay \(centsText(estimateCents)) · Apple Pay / Card")
+                        .font(.headline)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Theme.terracotta)
+            .foregroundStyle(.white)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+            .disabled(busy)
         }
     }
 

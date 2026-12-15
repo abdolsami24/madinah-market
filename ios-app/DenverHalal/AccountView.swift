@@ -11,6 +11,7 @@ struct AccountView: View {
 
     var body: some View {
         Form {
+            Section { LogoHeader() }
             if session.isSignedIn {
                 Section("Account") {
                     Text(session.email.isEmpty ? "Signed in" : session.email)
@@ -39,7 +40,7 @@ struct AccountView: View {
                 Section {
                     SignInWithAppleButton(.signIn) { request in
                         nonce = randomNonce()
-                        request.requestedScopes = [.email]
+                        request.requestedScopes = [.fullName, .email]
                         request.nonce = sha256Hex(nonce)
                     } onCompletion: { result in
                         switch result {
@@ -58,6 +59,8 @@ struct AccountView: View {
             }
             if let message { Section { Text(message).foregroundStyle(.secondary) } }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
         .navigationTitle("Account")
         .task { await session.refreshAccount() }
         .confirmationDialog("Delete your account? This cannot be undone.",

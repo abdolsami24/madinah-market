@@ -22,6 +22,7 @@ struct ContentView: View {
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
                 .tag(2)
         }
+        .tint(Theme.terracotta)
         .environmentObject(cart)
         .environmentObject(session)
     }
