@@ -31,7 +31,7 @@ struct HomeView: View {
     }
 
     private var hero: some View {
-        AsyncImage(url: URL(string: "https://www.denverhalal.com/_next/image?url=%2Fimages%2Fsultani-kabob.jpg&w=828&q=75")) { phase in
+        AsyncImage(url: URL(string: "https://zvtcwukmzncmzivpyxqj.supabase.co/storage/v1/object/public/dish-photos/sultani-kabob-1795062396174.jpg")) { phase in
             if let image = phase.image {
                 image.resizable().scaledToFill()
             } else {
@@ -39,7 +39,7 @@ struct HomeView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 240)
+        .frame(height: 320)
         .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
