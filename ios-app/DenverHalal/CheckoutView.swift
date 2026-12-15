@@ -108,10 +108,7 @@ struct CheckoutView: View {
                 }
                 TextField("Your name", text: $name)
                 TextField("Phone", text: $phone).keyboardType(.phonePad)
-                if fulfillment == "pickup" && scheduleLater {
-                body["scheduled_for"] = ISO8601DateFormatter().string(from: pickupDate)
-            }
-            if fulfillment == "delivery" {
+                if fulfillment == "delivery" {
                     TextField("Delivery address", text: $address)
                         .onChange(of: address) { _, _ in
                             quoteID = nil; deliveryCents = nil; scheduleQuote()
@@ -252,6 +249,9 @@ struct CheckoutView: View {
             if fulfillment == "delivery" {
                 body["delivery_address"] = address
                 body["delivery_quote_id"] = quoteID ?? ""
+            }
+            if fulfillment == "pickup" && scheduleLater {
+                body["scheduled_for"] = ISO8601DateFormatter().string(from: pickupDate)
             }
             let data = try await session.request("/api/app/checkout", method: "POST", body: body)
             struct Checkout: Decodable {
