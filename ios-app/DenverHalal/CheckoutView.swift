@@ -60,7 +60,26 @@ struct CheckoutView: View {
         .task { await session.loadConfig(); await session.refreshAccount() }
     }
 
+    @ViewBuilder
     private var form: some View {
+        if let paymentSheet {
+            formContent
+                .paymentSheet(isPresented: $showPayment, paymentSheet: paymentSheet) { result in
+                    switch result {
+                    case .completed:
+                        Task { await confirmPayment() }
+                    case .canceled:
+                        message = "Payment canceled — your bag is saved."
+                    case .failed(let error):
+                        message = error.localizedDescription
+                    }
+                }
+        } else {
+            formContent
+        }
+    }
+
+    private var formContent: some View {
         Form {
             Section("Bag") {
                 ForEach(cart.lines) { line in
@@ -143,16 +162,6 @@ struct CheckoutView: View {
                     else { Text("Pay with Apple Pay / Card").font(.headline) }
                 }
                 .disabled(busy)
-            }
-        }
-        .paymentSheet(isPresented: $showPayment, paymentSheet: paymentSheet) { result in
-            switch result {
-            case .completed:
-                Task { await confirmPayment() }
-            case .canceled:
-                message = "Payment canceled — your bag is saved."
-            case .failed(let error):
-                message = error.localizedDescription
             }
         }
     }
