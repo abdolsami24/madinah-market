@@ -24,9 +24,15 @@ struct ContentView: View {
                 .badge(cart.count)
                 .tag(2)
 
+            NavigationStack {
+                TrackView().navigationTitle("Track order")
+            }
+            .tabItem { Label("Track", systemImage: "location.circle") }
+            .tag(3)
+
             NavigationStack { AccountView() }
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
-                .tag(3)
+                .tag(4)
         }
         .tint(Theme.terracotta)
         .environmentObject(cart)
