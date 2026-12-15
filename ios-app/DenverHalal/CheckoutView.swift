@@ -35,11 +35,11 @@ struct CheckoutView: View {
 
     var body: some View {
         Group {
-            if let confirmedOrderID {
+            if let confirmedID = confirmedOrderID {
                 VStack(spacing: 16) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 64)).foregroundStyle(.green)
-                    Text("Order #\(confirmedOrderID) confirmed!")
+                    Text("Order #\(confirmedID) confirmed!")
                         .font(.title2).bold()
                     Text(fulfillment == "delivery"
                          ? "We are preparing your food for delivery."
