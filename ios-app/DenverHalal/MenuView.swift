@@ -23,6 +23,8 @@ struct MenuView: View {
                             LogoHeader()
                                 .padding(.horizontal)
                                 .padding(.top, 8)
+                            infoBar
+                                .padding(.horizontal)
 
                             Section {
                                 ForEach(model.categories, id: \.self) { category in
@@ -53,6 +55,41 @@ struct MenuView: View {
         }
         .task { await model.load() }
         .sheet(item: $selectedItem) { item in DishView(item: item) }
+    }
+
+    // Phone, address and today's hours (Denver time), like the website.
+    private var infoBar: some View {
+        let now = Date()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Denver") ?? .current
+        let weekday = cal.component(.weekday, from: now) // 1 = Sunday
+        let minutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        let closeMinutes = weekday == 1 ? 18 * 60 + 45 : 19 * 60 + 45
+        let isOpen = minutes >= 10 * 60 && minutes < closeMinutes
+        let hoursText = weekday == 1 ? "10:00 AM – 6:45 PM" : "10:00 AM – 7:45 PM"
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isOpen ? Color.green : Color.red)
+                    .frame(width: 8, height: 8)
+                Text(isOpen ? "Open now · closes \(weekday == 1 ? "6:45 PM" : "7:45 PM")"
+                            : "Closed · opens 10:00 AM")
+                    .font(.subheadline).bold()
+                    .foregroundStyle(Theme.deepGreen)
+                Spacer()
+                Link(destination: URL(string: "tel:+17207630786")!) {
+                    Label("720-763-0786", systemImage: "phone.fill")
+                        .font(.subheadline).bold()
+                        .foregroundStyle(Theme.terracotta)
+                }
+            }
+            Text("3126 S Parker Rd, Aurora, CO 80014 · Today \(hoursText)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     private func categoryChips(proxy: ScrollViewProxy) -> some View {
