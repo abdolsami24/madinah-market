@@ -3,6 +3,10 @@ options:
   bundleIdPrefix: com.denverhalal
   deploymentTarget:
     iOS: "17.0"
+packages:
+  Stripe:
+    url: https://github.com/stripe/stripe-ios
+    from: "24.0.0"
 settings:
   base:
     CODE_SIGN_STYLE: Automatic
@@ -13,6 +17,20 @@ targets:
     platform: iOS
     sources:
       - DenverHalal
+    dependencies:
+      - package: Stripe
+        product: StripePaymentSheet
+    # Capabilities must be enabled on the App ID (com.denverhalal.app)
+    # in the Apple Developer portal BEFORE running the workflow, or
+    # export signing fails: Sign in with Apple + Apple Pay with
+    # merchant ID merchant.com.denverhalal.app.
+    entitlements:
+      path: DenverHalal/DenverHalal.entitlements
+      properties:
+        com.apple.developer.applesignin:
+          - Default
+        com.apple.developer.in-app-payments:
+          - merchant.com.denverhalal.app
     info:
       path: DenverHalal/Info.plist
       properties:

@@ -1,0 +1,246 @@
+import SwiftUI
+import StripePaymentSheet
+
+// Bag + checkout + Stripe PaymentSheet (Apple Pay + card).
+// Server recomputes every cent; totals here are estimates until the
+// server summary returns with the PaymentIntent.
+struct CheckoutView: View {
+    @EnvironmentObject var cart: Cart
+    @EnvironmentObject var session: Session
+    @Environment(\.dismiss) var dismiss
+
+    @State private var fulfillment = "pickup"
+    @State private var name = ""
+    @State private var phone = ""
+    @State private var address = ""
+    @State private var note = ""
+    @State private var tipPercent = 0
+    @State private var smsConsent = false
+    @State private var usePoints = false
+    @State private var quoteID: String?
+    @State private var deliveryCents: Int?
+    @State private var message: String?
+    @State private var busy = false
+    @State private var paymentSheet: PaymentSheet?
+    @State private var showPayment = false
+    @State private var pendingOrderID: Int?
+    @State private var pendingIntentID: String?
+    @State private var pointsToEarn = 0
+    @State private var confirmedOrderID: Int?
+
+    private var tipCents: Int { cart.subtotalCents * tipPercent / 100 }
+    private var taxCents: Int { Int((Double(cart.subtotalCents) * 0.08).rounded()) }
+    private var estimateCents: Int {
+        cart.subtotalCents + taxCents + tipCents + (fulfillment == "delivery" ? (deliveryCents ?? 0) : 0)
+    }
+
+    var body: some View {
+        Group {
+            if let confirmedOrderID {
+                VStack(spacing: 16) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 64)).foregroundStyle(.green)
+                    Text("Order #\(confirmedOrderID) confirmed!")
+                        .font(.title2).bold()
+                    Text(fulfillment == "delivery"
+                         ? "We are preparing your food for delivery."
+                         : "We are preparing your food for pickup at 3126 S Parker Rd, Aurora.")
+                        .multilineTextAlignment(.center)
+                    if pointsToEarn > 0 { Text("You earned \(pointsToEarn) points.") }
+                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                }
+                .padding()
+            } else if cart.lines.isEmpty {
+                Text("Your bag is empty.").foregroundStyle(.secondary)
+            } else {
+                form
+            }
+        }
+        .navigationTitle("Checkout")
+        .task { await session.loadConfig(); await session.refreshAccount() }
+    }
+
+    private var form: some View {
+        Form {
+            Section("Bag") {
+                ForEach(cart.lines) { line in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line.name).font(.headline)
+                            if !line.options.isEmpty {
+                                Text(line.options.map(\.name).joined(separator: ", "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            if !line.instructions.isEmpty {
+                                Text(line.instructions).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Stepper("", value: Binding(
+                            get: { line.qty },
+                            set: { cart.setQty(line, $0) }), in: 0...20).labelsHidden()
+                        Text("\(line.qty) · \(centsText(line.lineCents))")
+                    }
+                }
+            }
+            Section {
+                Picker("How to get it", selection: $fulfillment) {
+                    Text("Pickup").tag("pickup")
+                    Text("Delivery").tag("delivery")
+                }.pickerStyle(.segmented)
+                TextField("Your name", text: $name)
+                TextField("Phone", text: $phone).keyboardType(.phonePad)
+                if fulfillment == "delivery" {
+                    TextField("Delivery address", text: $address)
+                        .onChange(of: address) { _, _ in quoteID = nil; deliveryCents = nil }
+                    Button(deliveryCents == nil ? "Get delivery fee" : "Delivery fee: \(centsText(deliveryCents ?? 0)) — tap to refresh") {
+                        Task { await fetchQuote() }
+                    }
+                }
+                TextField("Order note (optional)", text: $note)
+            }
+            Section("Tip") {
+                Picker("Tip", selection: $tipPercent) {
+                    Text("No tip").tag(0)
+                    Text("10%").tag(10)
+                    Text("15%").tag(15)
+                    Text("20%").tag(20)
+                }.pickerStyle(.segmented)
+            }
+            if session.isSignedIn, let balance = session.pointsBalance, balance >= 50 {
+                Section("Points") {
+                    if session.pointsUnlocked {
+                        Toggle("Use points (\(balance) pts, 50 = $2 off)", isOn: $usePoints)
+                    } else {
+                        Text("\(balance) points — spend $100 this month to unlock redemption.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if !session.isSignedIn {
+                Section { Text("Sign in (Account tab) to earn points on this order.")
+                    .foregroundStyle(.secondary) }
+            }
+            Section {
+                Toggle(isOn: $smsConsent) {
+                    Text("Optional: Text me updates about my order (confirmation, ready-for-pickup, and delivery updates).")
+                        .font(.subheadline)
+                }
+                Text("Consent is not a condition of purchase — you can order without agreeing to texts. Message frequency varies; msg & data rates may apply. Reply STOP to opt out, HELP for help.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                row("Subtotal", cart.subtotalCents)
+                row("Sales tax (8%)", taxCents)
+                if fulfillment == "delivery" { row("Delivery fee", deliveryCents ?? 0) }
+                if tipCents > 0 { row("Tip", tipCents) }
+                HStack { Text("Estimated total").bold(); Spacer()
+                    Text(centsText(estimateCents)).bold() }
+                if let message { Text(message).foregroundStyle(.red) }
+                Button {
+                    Task { await placeOrder() }
+                } label: {
+                    if busy { ProgressView() }
+                    else { Text("Pay with Apple Pay / Card").font(.headline) }
+                }
+                .disabled(busy)
+            }
+        }
+        .paymentSheet(isPresented: $showPayment, paymentSheet: paymentSheet) { result in
+            switch result {
+            case .completed:
+                Task { await confirmPayment() }
+            case .canceled:
+                message = "Payment canceled — your bag is saved."
+            case .failed(let error):
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    private func row(_ label: String, _ cents: Int) -> some View {
+        HStack { Text(label); Spacer(); Text(centsText(cents)) }
+    }
+
+    private func fetchQuote() async {
+        busy = true; defer { busy = false }
+        do {
+            let data = try await session.request("/api/delivery-quote", method: "POST", body: [
+                "address": address, "subtotal_cents": cart.subtotalCents,
+                "tip_cents": tipCents, "name": name, "phone": phone,
+            ])
+            struct Quote: Decodable {
+                let quoteID: String?; let deliveryChargeCents: Int?
+                let error: String?; let message: String?
+                enum CodingKeys: String, CodingKey {
+                    case quoteID = "quote_id"
+                    case deliveryChargeCents = "delivery_charge_cents"
+                    case error, message
+                }
+            }
+            let quote = try JSONDecoder().decode(Quote.self, from: data)
+            if let id = quote.quoteID {
+                quoteID = id; deliveryCents = quote.deliveryChargeCents; message = nil
+            } else {
+                message = quote.message ?? "Delivery is not available for that address."
+            }
+        } catch { message = error.localizedDescription }
+    }
+
+    private func placeOrder() async {
+        if fulfillment == "delivery" && quoteID == nil {
+            await fetchQuote()
+            if quoteID == nil { return }
+        }
+        busy = true; defer { busy = false }
+        do {
+            var body: [String: Any] = [
+                "items": cart.apiItems, "customer_name": name, "customer_phone": phone,
+                "fulfillment": fulfillment, "tip_percent": tipPercent,
+                "sms_consent": smsConsent, "use_points": usePoints, "note": note,
+            ]
+            if fulfillment == "delivery" {
+                body["delivery_address"] = address
+                body["delivery_quote_id"] = quoteID ?? ""
+            }
+            let data = try await session.request("/api/app/checkout", method: "POST", body: body)
+            struct Checkout: Decodable {
+                let orderID: Int; let clientSecret: String?; let publishableKey: String?
+                let pointsToEarn: Int?
+                enum CodingKeys: String, CodingKey {
+                    case orderID = "order_id"
+                    case clientSecret = "client_secret"
+                    case publishableKey = "publishable_key"
+                    case pointsToEarn = "points_to_earn"
+                }
+            }
+            let checkout = try JSONDecoder().decode(Checkout.self, from: data)
+            guard let secret = checkout.clientSecret, let key = checkout.publishableKey, !key.isEmpty else {
+                message = "Card payment is not configured yet. Please call us at 720-763-0786."
+                return
+            }
+            pendingOrderID = checkout.orderID
+            pointsToEarn = checkout.pointsToEarn ?? 0
+            pendingIntentID = secret.components(separatedBy: "_secret_").first
+            STPAPIClient.shared.publishableKey = key
+            var config = PaymentSheet.Configuration()
+            config.merchantDisplayName = "Madinah Market"
+            config.applePay = .init(merchantId: session.config?.applePayMerchantID ?? "merchant.com.denverhalal.app",
+                                    merchantCountryCode: "US")
+            paymentSheet = PaymentSheet(paymentIntentClientSecret: secret, configuration: config)
+            showPayment = true
+        } catch { message = error.localizedDescription }
+    }
+
+    private func confirmPayment() async {
+        guard let orderID = pendingOrderID, let intentID = pendingIntentID else { return }
+        do {
+            _ = try await session.request("/api/app/confirm", method: "POST",
+                                          body: ["order_id": orderID, "payment_intent_id": intentID])
+            confirmedOrderID = orderID
+            cart.clear()
+            await session.refreshAccount()
+        } catch {
+            message = "Payment went through; confirmation is taking a moment. Order #\(orderID) — please call 720-763-0786 if you do not get a confirmation."
+        }
+    }
+}

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuView: View {
     @StateObject private var model = MenuViewModel()
+    @State private var selectedItem: MenuItem?
 
     var body: some View {
         Group {
@@ -21,7 +22,10 @@ struct MenuView: View {
                     ForEach(model.categories, id: \.self) { category in
                         Section(category) {
                             ForEach(model.items(in: category)) { item in
-                                MenuItemRow(item: item)
+                                Button { selectedItem = item } label: {
+                                    MenuItemRow(item: item)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -31,6 +35,7 @@ struct MenuView: View {
             }
         }
         .task { await model.load() }
+        .sheet(item: $selectedItem) { item in DishView(item: item) }
     }
 }
 

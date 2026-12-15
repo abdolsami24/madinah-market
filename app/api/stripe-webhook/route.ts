@@ -46,5 +46,16 @@ export async function POST(req: Request) {
       // the failure is logged for the owner to investigate.
     }
   }
+  // Native app PaymentSheet (Stage 1): enable "payment_intent.succeeded"
+  // on this endpoint in the Stripe dashboard. Idempotent via markOrderPaid.
+  if (event.type === "payment_intent.succeeded") {
+    const intent = event.data.object as Stripe.PaymentIntent;
+    try {
+      const orderId = Number(intent.metadata?.order_id ?? 0);
+      if (orderId) await markOrderPaid(orderId, "paid");
+    } catch (err) {
+      console.error("[stripe-webhook] payment_intent order update failed:", err);
+    }
+  }
   return NextResponse.json({ received: true });
 }
