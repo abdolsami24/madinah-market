@@ -4,6 +4,7 @@ struct MenuView: View {
     @StateObject private var model = MenuViewModel()
     @State private var selectedItem: MenuItem?
     @State private var selectedCategory: String?
+    @State private var searchText = ""
 
     var body: some View {
         Group {
@@ -25,6 +26,9 @@ struct MenuView: View {
                                 .padding(.top, 8)
                             infoBar
                                 .padding(.horizontal)
+                            TextField("Search dishes…", text: $searchText)
+                                .textFieldStyle(.roundedBorder)
+                                .padding(.horizontal)
 
                             Section {
                                 ForEach(model.categories, id: \.self) { category in
@@ -32,7 +36,7 @@ struct MenuView: View {
                                         Text(category)
                                             .font(.title3).bold()
                                             .foregroundStyle(Theme.deepGreen)
-                                        ForEach(model.items(in: category)) { item in
+                                        ForEach(model.items(in: category).filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }) { item in
                                             Button { selectedItem = item } label: {
                                                 MenuItemRow(item: item)
                                             }
@@ -136,7 +140,7 @@ struct MenuItemRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
+                Text(item.number.map { "\($0) \(item.name)" } ?? item.name)
                     .font(.headline)
                     .multilineTextAlignment(.leading)
                 if let description = item.description, !description.isEmpty {
@@ -146,7 +150,7 @@ struct MenuItemRow: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
-                Text(item.priceText)
+                Text("from \(item.priceText)")
                     .font(.headline)
                     .foregroundStyle(Theme.terracotta)
             }

@@ -19,6 +19,7 @@ import { getPointsStatus, redemptionFor, redeemPointsForOrder, EARN_CENTS_PER_PO
 import { getSettings, getUnavailableIds } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
+import { validatePickupTime } from "@/lib/hours";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,12 @@ export async function POST(req: Request) {
   const delivery_address = String(body.delivery_address ?? "").trim().slice(0, 300);
   const note = String(body.note ?? "").trim().slice(0, 200);
   const sms_consent = body.sms_consent === true;
+  const scheduled_for = fulfillment === "pickup" && typeof body.scheduled_for === "string" && body.scheduled_for
+    ? body.scheduled_for : null;
+  if (scheduled_for) {
+    const err = validatePickupTime(scheduled_for);
+    if (err) return bad(err);
+  }
   if (customer_name.length < 2) return bad("Please enter your name");
   if (customer_phone.replace(/\D/g, "").length < 7) return bad("Please enter your phone number");
 
@@ -129,7 +136,7 @@ export async function POST(req: Request) {
     tax_cents: totals.tax_cents, delivery_fee_cents, tip_cents: totals.tip_cents,
     total_cents: totals.total_cents, fulfillment,
     delivery_address: fulfillment === "delivery" ? delivery_address : null,
-    scheduled_for: null, payment_status: "unpaid", kitchen_status: "new",
+    scheduled_for, payment_status: "unpaid", kitchen_status: "new",
   };
   let { data: order, error } = await supabase.from("orders").insert({
     ...baseRow, delivery_quote_id: delivery_quote_row_id, delivery_markup_cents,

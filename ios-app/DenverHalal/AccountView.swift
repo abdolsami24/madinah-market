@@ -8,6 +8,7 @@ struct AccountView: View {
     @State private var message: String?
     @State private var nonce = ""
     @State private var confirmDelete = false
+    @State private var orders: [HistoryOrder] = []
 
     var body: some View {
         Form {
@@ -21,6 +22,21 @@ struct AccountView: View {
                              : "\(balance) points — spend $100 this month to unlock")
                     }
                     Button("Sign Out") { session.signOut() }
+                }
+                if !orders.isEmpty {
+                    Section("Your orders") {
+                        ForEach(orders) { order in
+                            HStack {
+                                Text("Order #\(order.id)")
+                                Spacer()
+                                Text(order.statusText).foregroundStyle(.secondary)
+                                if let total = order.totalCents {
+                                    Text(String(format: "$%.2f", Double(total) / 100))
+                                        .foregroundStyle(Theme.terracotta)
+                                }
+                            }
+                        }
+                    }
                 }
                 Section {
                     Button("Delete Account", role: .destructive) { confirmDelete = true }
@@ -62,7 +78,14 @@ struct AccountView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle("Account")
-        .task { await session.refreshAccount() }
+        .task {
+            await session.refreshAccount()
+            if session.isSignedIn,
+               let data = try? await session.request("/api/account/orders"),
+               let decoded = try? JSONDecoder().decode(HistoryResponse.self, from: data) {
+                orders = decoded.orders
+            }
+        }
         .confirmationDialog("Delete your account? This cannot be undone.",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Account", role: .destructive) {
@@ -74,5 +97,27 @@ struct AccountView: View {
     private func run(_ action: () async throws -> Void) async {
         do { try await action(); message = nil }
         catch { message = error.localizedDescription }
+    }
+}
+
+
+struct HistoryResponse: Decodable { let orders: [HistoryOrder] }
+
+struct HistoryOrder: Decodable, Identifiable {
+    let id: Int
+    let totalCents: Int?
+    let kitchenStatus: String?
+    enum CodingKeys: String, CodingKey {
+        case id
+        case totalCents = "total_cents"
+        case kitchenStatus = "kitchen_status"
+    }
+    var statusText: String {
+        switch kitchenStatus {
+        case "ready": return "Ready"
+        case "completed": return "Completed"
+        case "accepted", "preparing": return "Preparing"
+        default: return "Received"
+        }
     }
 }

@@ -15,6 +15,9 @@ struct CheckoutView: View {
     @State private var address = ""
     @State private var note = ""
     @State private var tipPercent = 0
+    @State private var customTip = ""
+    @State private var scheduleLater = false
+    @State private var pickupDate = Date().addingTimeInterval(3600)
     @State private var smsConsent = false
     @State private var usePoints = false
     @State private var quoteID: String?
@@ -28,7 +31,10 @@ struct CheckoutView: View {
     @State private var confirmedOrderID: Int?
     @State private var quoteTask: Task<Void, Never>?
 
-    private var tipCents: Int { cart.subtotalCents * tipPercent / 100 }
+    private var tipCents: Int {
+        if let custom = Double(customTip), custom > 0 { return Int(custom * 100) }
+        return cart.subtotalCents * tipPercent / 100
+    }
     private var taxCents: Int { Int((Double(cart.subtotalCents) * 0.08).rounded()) }
     private var estimateCents: Int {
         cart.subtotalCents + taxCents + tipCents + (fulfillment == "delivery" ? (deliveryCents ?? 0) : 0)
@@ -90,9 +96,22 @@ struct CheckoutView: View {
                     Text("Delivery").tag("delivery")
                 }.pickerStyle(.segmented)
                 .onChange(of: fulfillment) { _, _ in scheduleQuote() }
+                if fulfillment == "pickup" {
+                    Picker("When", selection: $scheduleLater) {
+                        Text("ASAP").tag(false)
+                        Text("Schedule").tag(true)
+                    }.pickerStyle(.segmented)
+                    if scheduleLater {
+                        DatePicker("Pickup time", selection: $pickupDate,
+                                   in: Date().addingTimeInterval(600)...Date().addingTimeInterval(36 * 3600))
+                    }
+                }
                 TextField("Your name", text: $name)
                 TextField("Phone", text: $phone).keyboardType(.phonePad)
-                if fulfillment == "delivery" {
+                if fulfillment == "pickup" && scheduleLater {
+                body["scheduled_for"] = ISO8601DateFormatter().string(from: pickupDate)
+            }
+            if fulfillment == "delivery" {
                     TextField("Delivery address", text: $address)
                         .onChange(of: address) { _, _ in
                             quoteID = nil; deliveryCents = nil; scheduleQuote()
@@ -120,6 +139,8 @@ struct CheckoutView: View {
                 .onChange(of: tipPercent) { _, _ in
                     if fulfillment == "delivery" { quoteID = nil; scheduleQuote() }
                 }
+                TextField("Custom tip $ (optional)", text: $customTip)
+                    .keyboardType(.decimalPad)
             }
             if session.isSignedIn, let balance = session.pointsBalance, balance >= 50 {
                 Section("Points") {
@@ -225,6 +246,7 @@ struct CheckoutView: View {
             var body: [String: Any] = [
                 "items": cart.apiItems, "customer_name": name, "customer_phone": phone,
                 "fulfillment": fulfillment, "tip_percent": tipPercent,
+                "tip_custom_cents": (Double(customTip) ?? 0) > 0 ? Int((Double(customTip) ?? 0) * 100) : 0,
                 "sms_consent": smsConsent, "use_points": usePoints, "note": note,
             ]
             if fulfillment == "delivery" {
