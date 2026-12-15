@@ -368,11 +368,19 @@ export function composeJobs(
   }
   if (!config.enabled) return jobs;
   const byId = new Map(reprintOrders.map((o) => [o.id, o]));
+  const reprintedIds = new Set<number>();
   for (const req of pendingReprints(state, config)) {
     const order = byId.get(req.order_id);
-    if (order) jobs.push(orderTicketJob(`reprint:${req.id}`, order, config, numbers));
+    if (order) {
+      jobs.push(orderTicketJob(`reprint:${req.id}`, order, config, numbers));
+      reprintedIds.add(order.id);
+    }
   }
-  const pending = pendingOrderJobs(state, orders).slice(0, MAX_JOBS_PER_POLL);
+  // An order being reprinted in this same poll must not ALSO go out as
+  // its auto-print job — one ticket per order per poll.
+  const pending = pendingOrderJobs(state, orders)
+    .filter((o) => !reprintedIds.has(o.id))
+    .slice(0, MAX_JOBS_PER_POLL);
   for (const order of pending) {
     jobs.push(orderTicketJob(`order:${order.id}`, order, config, numbers));
   }
@@ -402,7 +410,7 @@ export function applyAck(
   job:
     | { kind: "order"; order_id: number }
     | { kind: "test"; test_id: string }
-    | { kind: "reprint"; reprint_id: string },
+    | { kind: "reprint"; reprint_id: string; order_id?: number },
   ok: boolean,
   error: string | null
 ): BridgeState {
@@ -427,6 +435,19 @@ export function applyAck(
     }
     if (next.reprint_done_ids.length > REPRINT_DONE_CAP) {
       next.reprint_done_ids = next.reprint_done_ids.slice(-REPRINT_DONE_CAP);
+    }
+    // A successful reprint IS the ticket printing: mark the order
+    // printed so the auto-print catch-up does not send a duplicate
+    // of an order staff already reprinted by hand. A failed reprint
+    // leaves it unprinted, so auto-print can still deliver it.
+    if (ok && job.order_id && job.order_id > 0) {
+      if (!next.printed_ids.includes(job.order_id)) {
+        next.printed_ids.push(job.order_id);
+      }
+      if (next.printed_ids.length > PRINTED_CAP) {
+        next.printed_ids = next.printed_ids.slice(-PRINTED_CAP);
+      }
+      delete next.attempts[String(job.order_id)];
     }
     next.last_error = ok ? null : message;
     return next;
@@ -1096,12 +1117,31 @@ export async function bridgeJobs(store: PrinterStore): Promise<PrintJob[]> {
   // text, the order note, ...) whenever their schema file has run and
   // simply omits them before that — printing can never break on a
   // not-yet-migrated database.
-  const { data, error } = await supabase
+  // Exclude already-printed (and parked-after-failures) orders IN the
+  // query, not after it: with the exclusion only in memory, the
+  // oldest-first limit(100) fills up with printed orders once 100
+  // paid orders accumulate after the cutoff, and every newer order
+  // silently stops auto-printing. The limit must count only orders
+  // that still need a ticket.
+  const excludeIds = [
+    ...new Set([
+      ...state.printed_ids,
+      ...Object.entries(state.attempts)
+        .filter(([, count]) => count >= MAX_PRINT_ATTEMPTS)
+        .map(([id]) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    ]),
+  ];
+  let ordersQuery = supabase
     .from("orders")
     .select("*")
     .in("payment_status", ["paid", "test_paid"])
     .neq("kitchen_status", "cancelled")
-    .or(`id.gt.${state.cutoff_order_id},created_at.gte.${new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()}`)
+    .or(`id.gt.${state.cutoff_order_id},created_at.gte.${new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()}`);
+  if (excludeIds.length > 0) {
+    ordersQuery = ordersQuery.not("id", "in", `(${excludeIds.join(",")})`);
+  }
+  const { data, error } = await ordersQuery
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw error;
@@ -1159,10 +1199,13 @@ export async function bridgeAck(
     const reprintId = jobId.slice("reprint:".length);
     // Same stale-ack guard as test tickets: only a currently queued
     // reprint request can be completed by an ack.
-    if ((store.config.reprint_jobs ?? []).some((r) => r.id === reprintId)) {
+    const reprintReq = (store.config.reprint_jobs ?? []).find(
+      (r) => r.id === reprintId
+    );
+    if (reprintReq) {
       next = applyAck(
         store.state,
-        { kind: "reprint", reprint_id: reprintId },
+        { kind: "reprint", reprint_id: reprintId, order_id: reprintReq.order_id },
         ok,
         error
       );
