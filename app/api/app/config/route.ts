@@ -9,8 +9,8 @@ export async function GET() {
   return NextResponse.json({
     stripe_publishable_key:
       process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || process.env.STRIPE_PUBLISHABLE_KEY || "",
-    supabase_url: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-    supabase_anon_key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+    supabase_url: (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim(),
+    supabase_anon_key: (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim(),
     apple_pay_merchant_id: "merchant.com.denverhalal.app",
   });
 }
