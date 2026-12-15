@@ -317,13 +317,20 @@ function orderTicketJob(
  * that the bridge should print now: after the pairing cutoff, not yet
  * printed, and not parked after repeated failures. Oldest first.
  */
-export function pendingOrderJobs<T extends { id: number }>(
+export function pendingOrderJobs<T extends { id: number; created_at?: string }>(
   state: BridgeState,
-  orders: T[]
+  orders: T[],
+  nowMs: number = Date.now()
 ): T[] {
   const printed = new Set(state.printed_ids);
+  // Auto-print must not silently skip a fresh order: an order paid in
+  // the last 3 hours prints even if the cutoff passed it (e.g. paid
+  // while the switch was OFF / bridge was down). Older skipped orders
+  // stay skipped — no backlog flood. Exactly-once via printed_ids.
+  const recentMs = 3 * 60 * 60 * 1000;
   return orders
-    .filter((o) => o.id > state.cutoff_order_id)
+    .filter((o) => o.id > state.cutoff_order_id ||
+      (o.created_at ? nowMs - new Date(o.created_at).getTime() < recentMs : false))
     .filter((o) => !printed.has(o.id))
     .filter((o) => (state.attempts[String(o.id)] ?? 0) < MAX_PRINT_ATTEMPTS)
     .sort((a, b) => a.id - b.id);
@@ -1094,7 +1101,7 @@ export async function bridgeJobs(store: PrinterStore): Promise<PrintJob[]> {
     .select("*")
     .in("payment_status", ["paid", "test_paid"])
     .neq("kitchen_status", "cancelled")
-    .gt("id", state.cutoff_order_id)
+    .or(`id.gt.${state.cutoff_order_id},created_at.gte.${new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()}`)
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw error;
