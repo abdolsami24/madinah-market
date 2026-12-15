@@ -7,7 +7,7 @@ import StripePaymentSheet
 struct CheckoutView: View {
     @EnvironmentObject var cart: Cart
     @EnvironmentObject var session: Session
-    @Environment(\.dismiss) var dismiss
+    @Binding var selectedTab: Int
 
     @State private var fulfillment = "pickup"
     @State private var name = ""
@@ -46,7 +46,8 @@ struct CheckoutView: View {
                          : "We are preparing your food for pickup at 3126 S Parker Rd, Aurora.")
                         .multilineTextAlignment(.center)
                     if pointsToEarn > 0 { Text("You earned \(pointsToEarn) points.") }
-                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                    Button("Done") { confirmedOrderID = nil; selectedTab = 0 }
+                        .buttonStyle(.borderedProminent)
                 }
                 .padding()
             } else if cart.lines.isEmpty {
