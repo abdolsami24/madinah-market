@@ -8,19 +8,25 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
-                MenuView().navigationTitle("Denver Halal")
+                HomeView(selectedTab: $selectedTab).navigationTitle("Denver Halal")
+            }
+            .tabItem { Label("Home", systemImage: "house") }
+            .tag(0)
+
+            NavigationStack {
+                MenuView().navigationTitle("Menu")
             }
             .tabItem { Label("Menu", systemImage: "fork.knife") }
-            .tag(0)
+            .tag(1)
 
             NavigationStack { CheckoutView(selectedTab: $selectedTab) }
                 .tabItem { Label("Bag", systemImage: "bag") }
                 .badge(cart.count)
-                .tag(1)
+                .tag(2)
 
             NavigationStack { AccountView() }
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
-                .tag(2)
+                .tag(3)
         }
         .tint(Theme.terracotta)
         .environmentObject(cart)

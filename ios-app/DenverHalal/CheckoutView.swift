@@ -47,7 +47,7 @@ struct CheckoutView: View {
                          : "We are preparing your food for pickup at 3126 S Parker Rd, Aurora.")
                         .multilineTextAlignment(.center)
                     if pointsToEarn > 0 { Text("You earned \(pointsToEarn) points.") }
-                    Button("Done") { confirmedOrderID = nil; selectedTab = 0 }
+                    Button("Done") { confirmedOrderID = nil; selectedTab = 1 }
                         .buttonStyle(.borderedProminent)
                 }
                 .padding()
