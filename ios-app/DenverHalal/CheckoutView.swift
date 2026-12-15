@@ -26,6 +26,7 @@ struct CheckoutView: View {
     @State private var pendingIntentID: String?
     @State private var pointsToEarn = 0
     @State private var confirmedOrderID: Int?
+    @State private var quoteTask: Task<Void, Never>?
 
     private var tipCents: Int { cart.subtotalCents * tipPercent / 100 }
     private var taxCents: Int { Int((Double(cart.subtotalCents) * 0.08).rounded()) }
@@ -88,13 +89,23 @@ struct CheckoutView: View {
                     Text("Pickup").tag("pickup")
                     Text("Delivery").tag("delivery")
                 }.pickerStyle(.segmented)
+                .onChange(of: fulfillment) { _, _ in scheduleQuote() }
                 TextField("Your name", text: $name)
                 TextField("Phone", text: $phone).keyboardType(.phonePad)
                 if fulfillment == "delivery" {
                     TextField("Delivery address", text: $address)
-                        .onChange(of: address) { _, _ in quoteID = nil; deliveryCents = nil }
-                    Button(deliveryCents == nil ? "Get delivery fee" : "Delivery fee: \(centsText(deliveryCents ?? 0)) — tap to refresh") {
-                        Task { await fetchQuote() }
+                        .onChange(of: address) { _, _ in
+                            quoteID = nil; deliveryCents = nil; scheduleQuote()
+                        }
+                    if let deliveryCents {
+                        Text("Delivery fee: \(centsText(deliveryCents))")
+                            .foregroundStyle(Theme.deepGreen)
+                    } else if address.count > 10 {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Calculating delivery fee…")
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 TextField("Order note (optional)", text: $note)
@@ -106,6 +117,9 @@ struct CheckoutView: View {
                     Text("15%").tag(15)
                     Text("20%").tag(20)
                 }.pickerStyle(.segmented)
+                .onChange(of: tipPercent) { _, _ in
+                    if fulfillment == "delivery" { quoteID = nil; scheduleQuote() }
+                }
             }
             if session.isSignedIn, let balance = session.pointsBalance, balance >= 50 {
                 Section("Points") {
@@ -163,6 +177,17 @@ struct CheckoutView: View {
 
     private func row(_ label: String, _ cents: Int) -> some View {
         HStack { Text(label); Spacer(); Text(centsText(cents)) }
+    }
+
+    // Auto-calculate the delivery fee shortly after typing stops.
+    private func scheduleQuote() {
+        quoteTask?.cancel()
+        guard fulfillment == "delivery", address.count > 10 else { return }
+        quoteTask = Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if Task.isCancelled { return }
+            await fetchQuote()
+        }
     }
 
     private func fetchQuote() async {
