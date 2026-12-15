@@ -17,11 +17,11 @@ struct HomeView: View {
                 LogoHeader()
                 hero
                 headline
-                promotionCard
-                rewardsCard
+                NavigationLink { DealsView() } label: { promotionCard }
+                NavigationLink { RewardsView(selectedTab: $selectedTab) } label: { rewardsCard }
                 dishSection("Guest favorites", ids: favoriteIDs)
                 dishSection("Popular right now", ids: popularIDs)
-                infoCard
+                NavigationLink { VisitView() } label: { infoCard }
             }
             .padding()
         }
@@ -99,7 +99,7 @@ struct HomeView: View {
                     .font(.title3).bold().foregroundStyle(Theme.ink)
                 Text("Earn 1 point for every $2. 50 points = $2 off.")
                     .font(.subheadline).foregroundStyle(.secondary)
-                Button("Sign in for rewards") { selectedTab = 4 }
+                Text("Sign in for rewards →")
                     .font(.headline)
                     .foregroundStyle(Theme.terracotta)
             }
