@@ -42,7 +42,7 @@ export async function sweepAutoReady(): Promise<void> {
       .select("*")
       .in("payment_status", ["paid", "test_paid"])
       .in("kitchen_status", ACTIVE_STATUSES)
-      .is("scheduled_for", null)
+      .or(`scheduled_for.is.null,scheduled_for.lt.${cutoff}`)
       .lt("created_at", cutoff)
       .order("created_at", { ascending: true })
       .limit(20);
