@@ -10,8 +10,9 @@
 // silently and keep their own delivery texts).
 //
 // Scheduled orders (a pickup time was chosen; scheduled_for is set)
-// are NEVER auto-completed — they still complete with the tap at
-// their time.
+// auto-complete 5 minutes AFTER their scheduled time (Sami,
+// 2026-12-16: a 12:00 pickup still sitting in Orders at 12:01) —
+// never before it, so a tomorrow order placed today stays put.
 //
 // There is no cron on the Hobby plan that runs every minute, so the
 // sweep piggybacks on traffic that already polls constantly during

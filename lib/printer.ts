@@ -627,15 +627,26 @@ function moneyRow(label: string, amount: string): string[] {
 }
 
 function denverDateTime(iso: string): string {
+  // Flash Order style (Sami's photo, 2026-12-16): full date on the
+  // left, time with seconds on the right, one line.
   try {
-    return new Intl.DateTimeFormat("en-US", {
+    const d = new Date(iso);
+    const date = new Intl.DateTimeFormat("en-US", {
       timeZone: "America/Denver",
-      month: "short",
+      month: "long",
       day: "numeric",
       year: "numeric",
+    }).format(d);
+    const time = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Denver",
       hour: "numeric",
       minute: "2-digit",
-    }).format(new Date(iso));
+      second: "2-digit",
+    }).format(d);
+    if (date.length + 1 + time.length <= W) {
+      return date + " ".repeat(W - date.length - time.length) + time;
+    }
+    return `${date} ${time}`;
   } catch {
     return iso;
   }
@@ -659,7 +670,7 @@ export function buildTicketText(
   const custName = order.customer_name?.trim() || `Order #${order.id}`;
   lines.push(...wrap(custName));
   lines.push(...wrap(`Online Order ${formatCents(order.total_cents)} Payment`));
-  lines.push(dash);
+  lines.push(rule);
   lines.push(denverDateTime(order.created_at));
   lines.push("Recipient:");
   lines.push(...wrap(custName));
@@ -714,11 +725,25 @@ export function buildTicketText(
     }
   }
   lines.push(dash);
+  // Flash Order footer (Sami's photo, 2026-12-16): "For Here #108
+  // from Flash Order", blank line, then Ticket/From/Type/Store/Name,
+  // Paid between a thin rule and a thick one. Website orders have no
+  // recorded source channel, so From says Online — never a guessed
+  // device. Type mirrors the fulfillment the kitchen must act on.
+  const typeWord =
+    order.fulfillment === "delivery"
+      ? "Delivery"
+      : order.fulfillment === "curbside"
+        ? "Curbside"
+        : "Pickup";
+  lines.push(...wrap(`${typeWord} #${order.id} from Online Order`));
+  lines.push("");
   lines.push(...wrap(`Ticket #: ${order.id}`));
-  lines.push(...wrap(`Type: ${order.fulfillment === "delivery" ? "Delivery" : order.fulfillment === "curbside" ? "Curbside" : "Pickup"}`));
+  lines.push("From: Online");
+  lines.push(...wrap(`Type: ${typeWord}`));
   lines.push("Store: Madinah Market");
   lines.push(...wrap(`Name: ${custName}`));
-  lines.push(dash, "Paid");
+  lines.push(dash, "Paid", rule);
   // House Delivery ONLY (Sami's rule — DoorDash/Shipday tickets
   // never carry a QR): the driver scans this code on the paper
   // ticket to get the address in Google Maps plus the customer
@@ -729,10 +754,11 @@ export function buildTicketText(
       dash,
       center("** HOUSE DELIVERY **"),
       center("DRIVER: SCAN FOR DIRECTIONS"),
-      "@@QR@@"
+      "@@QR@@",
+      dash
     );
   }
-  lines.push(dash, "");
+  lines.push("");
   return lines.join("\n");
 }
 
