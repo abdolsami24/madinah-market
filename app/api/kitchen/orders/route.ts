@@ -24,9 +24,9 @@ export async function GET(req: Request) {
   // before the feed is built, so the board reflects the completion in
   // this very response. Fail-soft inside.
   await sweepAutoReady();
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-  const startIso = startOfDay.toISOString();
+  // Last 24 hours (server clock is UTC; Denver "today" orders must
+  // never fall outside the window).
+  const startIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const supabase = getServiceClient();
   const { data, error } = await supabase
     .from("orders")
