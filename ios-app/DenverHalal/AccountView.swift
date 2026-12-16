@@ -49,6 +49,9 @@ struct AccountView: View {
                     Button("Sign In") {
                         Task { await run { try await session.signIn(email: email, password: password) } }
                     }
+                    Button("Forgot Password") {
+                        Task { await run { try await session.resetPassword(email: email) } }
+                    }
                     Button("Create Account") {
                         Task { await run { try await session.signUp(email: email, password: password) } }
                     }
@@ -67,7 +70,9 @@ struct AccountView: View {
                                 Task { await run { try await session.signInWithApple(idToken: token, nonce: nonce) } }
                             }
                         case .failure(let error):
-                            message = error.localizedDescription
+                            let code = (error as NSError).code
+                            if code == 1001 { message = nil }
+                            else { message = "Apple sign-in isn't available — check you're signed into iCloud in Settings, or use Google/email." }
                         }
                     }
                     .frame(height: 44)
@@ -115,17 +120,25 @@ struct HistoryOrder: Decodable, Identifiable {
     let id: Int
     let totalCents: Int?
     let kitchenStatus: String?
+    let paymentStatus: String?
+    let createdAt: String?
     enum CodingKeys: String, CodingKey {
         case id
         case totalCents = "total_cents"
         case kitchenStatus = "kitchen_status"
+        case paymentStatus = "payment_status"
+        case createdAt = "created_at"
     }
     var statusText: String {
+        let paid = (paymentStatus == "paid" || paymentStatus == "test_paid") ? "Paid" : "Unpaid"
+        let base: String
         switch kitchenStatus {
-        case "ready": return "Ready"
-        case "completed": return "Completed"
-        case "accepted", "preparing": return "Preparing"
-        default: return "Received"
+        case "ready": base = "Ready"
+        case "completed", "cleared": base = "Completed"
+        case "cancelled": base = "Cancelled"
+        case "accepted", "preparing": base = "Preparing"
+        default: base = "Received"
         }
+        return "\(base) · \(paid)"
     }
 }

@@ -29,12 +29,21 @@ final class Session: ObservableObject {
             else { UserDefaults.standard.removeObject(forKey: "accessToken") }
         }
     }
+    var refreshToken: String? {
+        didSet {
+            if let refreshToken { UserDefaults.standard.set(refreshToken, forKey: "refreshToken") }
+            else { UserDefaults.standard.removeObject(forKey: "refreshToken") }
+        }
+    }
     @Published var email: String = ""
     @Published var pointsBalance: Int?
     @Published var pointsUnlocked = false
     @Published var config: AppConfig?
 
-    init() { accessToken = UserDefaults.standard.string(forKey: "accessToken") }
+    init() {
+        accessToken = UserDefaults.standard.string(forKey: "accessToken")
+        refreshToken = UserDefaults.standard.string(forKey: "refreshToken")
+    }
     var isSignedIn: Bool { accessToken != nil }
 
     func loadConfig() async {
@@ -85,21 +94,43 @@ final class Session: ObservableObject {
 
     private func acceptSession(_ json: [String: Any]) {
         accessToken = json["access_token"] as? String
+        if let rt = json["refresh_token"] as? String { refreshToken = rt }
         if let user = json["user"] as? [String: Any] { email = user["email"] as? String ?? email }
         Task { await refreshAccount() }
     }
 
     func signIn(email: String, password: String) async throws {
-        let json = try await supabaseAuth("/auth/v1/token?grant_type=password",
-                                          body: ["email": email, "password": password])
-        acceptSession(json)
+        let clean = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard clean.contains("@"), !password.isEmpty else {
+            throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Enter your email and password."])
+        }
+        do {
+            let json = try await supabaseAuth("/auth/v1/token?grant_type=password",
+                                              body: ["email": clean, "password": password])
+            acceptSession(json)
+        } catch {
+            throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Sign-in failed. Check email/password — if you joined with Google, use Sign in with Google."])
+        }
+    }
+
+    func resetPassword(email: String) async throws {
+        let clean = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard clean.contains("@") else {
+            throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Enter your email first."])
+        }
+        _ = try await supabaseAuth("/auth/v1/recover", body: ["email": clean])
+        throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Password reset email sent — check your inbox."])
     }
 
     func signUp(email: String, password: String) async throws {
+        let clean = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard clean.contains("@"), password.count >= 6 else {
+            throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Enter a valid email and a password of 6+ characters."])
+        }
         let json = try await supabaseAuth("/auth/v1/signup",
-                                          body: ["email": email, "password": password])
+                                          body: ["email": clean, "password": password])
         if json["access_token"] != nil { acceptSession(json) }
-        else { throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Account created — check your email to confirm, then sign in."]) }
+        else { throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Check your email to confirm — or that email may already have an account: try Sign In or Google."]) }
     }
 
     func signInWithApple(idToken: String, nonce: String) async throws {
@@ -144,16 +175,26 @@ final class Session: ObservableObject {
             throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: params["error_description"] ?? "Google sign-in failed."])
         }
         accessToken = token
+        if let rt = params["refresh_token"] { refreshToken = rt }
         await refreshAccount()
     }
 
     func signOut() {
         objectWillChange.send()
-        accessToken = nil; email = ""; pointsBalance = nil; pointsUnlocked = false
+        accessToken = nil; refreshToken = nil; email = ""; pointsBalance = nil; pointsUnlocked = false
+    }
+
+    func refreshSessionIfNeeded() async {
+        guard let refreshToken else { return }
+        if let json = try? await supabaseAuth("/auth/v1/token?grant_type=refresh_token",
+                                              body: ["refresh_token": refreshToken]) {
+            acceptSession(json)
+        }
     }
 
     func refreshAccount() async {
         guard isSignedIn else { return }
+        await refreshSessionIfNeeded()
         struct Account: Decodable {
             let email: String
             let points: Points?
