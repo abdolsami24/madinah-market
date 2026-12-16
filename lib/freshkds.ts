@@ -297,6 +297,10 @@ export function buildFreshKdsPayload(
   }
   if (order.scheduled_for) {
     payload.pickupTime = denverOffsetIso(order.scheduled_for);
+    const t = new Date(order.scheduled_for).toLocaleTimeString("en-US", {
+      timeZone: "America/Denver", hour: "numeric", minute: "2-digit",
+    });
+    payload.name = `${payload.name} — PICKUP LATER ${t}`;
   }
   if (isDelivery && order.delivery_external_id) {
     payload.deliveryService = {
