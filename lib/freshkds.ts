@@ -103,7 +103,11 @@ export function denverOffsetIso(iso: string): string {
   const abs = Math.abs(offsetMin);
   const oh = String(Math.floor(abs / 60)).padStart(2, "0");
   const om = String(abs % 60).padStart(2, "0");
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}${sign}${oh}:${om}`;
+  // No offset suffix: Fresh converts offset timestamps to UTC for
+  // display (11:32 AM Denver showed 6:32 PM, 2026-12-16). Naive
+  // Denver wall-clock displays as-is.
+  void sign; void oh; void om;
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}`;
 }
 
 export function freshkdsConfigured(): boolean {
