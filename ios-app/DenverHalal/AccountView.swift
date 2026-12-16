@@ -74,6 +74,10 @@ struct AccountView: View {
                 }
             }
             if let message { Section { Text(message).foregroundStyle(.secondary) } }
+            Section("Legal") {
+                Link("Privacy Policy", destination: URL(string: "https://www.denverhalal.com/privacy")!)
+                Link("Terms of Service", destination: URL(string: "https://www.denverhalal.com/terms")!)
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)

@@ -66,7 +66,9 @@ export function computeTipCents(
   tip_percent?: number,
   tip_custom_cents?: number
 ): number {
-  if (typeof tip_custom_cents === "number" && Number.isFinite(tip_custom_cents)) {
+  // Custom tip 0 means "no custom tip" (the iOS app always sends the
+  // field) — fall through to the percent choice instead of $0.
+  if (typeof tip_custom_cents === "number" && Number.isFinite(tip_custom_cents) && tip_custom_cents > 0) {
     return Math.min(Math.max(Math.round(tip_custom_cents), 0), 20000); // cap $200.00
   }
   if (typeof tip_percent === "number" && Number.isFinite(tip_percent)) {
