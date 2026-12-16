@@ -655,26 +655,14 @@ export function buildTicketText(
   const lines: string[] = [];
   const rule = "=".repeat(W);
   const dash = "-".repeat(W);
-  lines.push(
-    rule,
-    center("MADINAH MARKET"),
-    center("www.denverhalal.com"),
-    center("720-763-0786"),
-    rule
-  );
-  lines.push(center(`ORDER #${order.id}`));
-  lines.push(
-    center(
-      order.fulfillment === "delivery"
-        ? order.delivery_provider === "house"
-          ? "HOUSE DELIVERY"
-          : "DELIVERY"
-        : order.fulfillment === "curbside"
-          ? "CURBSIDE"
-          : "PICKUP"
-    )
-  );
-  lines.push(center(denverDateTime(order.created_at)));
+  // Flash Order style (Sami, 2026-12-16): name first, clean lines.
+  const custName = order.customer_name?.trim() || `Order #${order.id}`;
+  lines.push(...wrap(custName));
+  lines.push(...wrap(`Online Order ${formatCents(order.total_cents)} Payment`));
+  lines.push(dash);
+  lines.push(denverDateTime(order.created_at));
+  lines.push("Recipient:");
+  lines.push(...wrap(custName));
   if (order.scheduled_for) {
     // Scheduled ("for later") orders get a boxed banner instead of one
     // small line — a plain-text ticket has a single font size, so caps,
@@ -690,10 +678,14 @@ export function buildTicketText(
     const whenLine = isNextDaySchedule(order.scheduled_for, order.created_at)
       ? `*** TOMORROW ${formatDenverTime(order.scheduled_for)} ***`
       : `*** AT ${formatDenverTime(order.scheduled_for)} ***`;
-    lines.push(rule, center(`*** ${laterWord} ***`), center(whenLine), rule);
+    lines.push(dash, center(`*** ${laterWord} ***`), center(whenLine), dash);
+  } else {
+    const mode =
+      order.fulfillment === "delivery"
+        ? order.delivery_provider === "house" ? "HOUSE DELIVERY" : "DELIVERY"
+        : order.fulfillment === "curbside" ? "CURBSIDE" : "PICKUP";
+    lines.push(dash, center(mode), dash);
   }
-  lines.push(dash);
-  if (order.customer_name?.trim()) lines.push(...wrap(`Customer: ${order.customer_name.trim()}`));
   if (order.customer_phone?.trim()) lines.push(...wrap(`Phone: ${order.customer_phone.trim()}`));
   if (order.fulfillment === "curbside" && order.car_description?.trim()) {
     lines.push(...wrap(`CAR: ${order.car_description.trim()}`));
@@ -722,7 +714,11 @@ export function buildTicketText(
     }
   }
   lines.push(dash);
-  lines.push(...moneyRow("TOTAL", formatCents(order.total_cents)));
+  lines.push(...wrap(`Ticket #: ${order.id}`));
+  lines.push(...wrap(`Type: ${order.fulfillment === "delivery" ? "Delivery" : order.fulfillment === "curbside" ? "Curbside" : "Pickup"}`));
+  lines.push("Store: Madinah Market");
+  lines.push(...wrap(`Name: ${custName}`));
+  lines.push(dash, "Paid");
   // House Delivery ONLY (Sami's rule — DoorDash/Shipday tickets
   // never carry a QR): the driver scans this code on the paper
   // ticket to get the address in Google Maps plus the customer
@@ -736,7 +732,7 @@ export function buildTicketText(
       "@@QR@@"
     );
   }
-  lines.push(rule, center("Thank you!"), "");
+  lines.push(dash, "");
   return lines.join("\n");
 }
 
