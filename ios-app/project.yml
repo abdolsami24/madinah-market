@@ -40,6 +40,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "Scan your payment card to check out faster."
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: com.denverhalal.app
+            CFBundleURLSchemes:
+              - denverhalal
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

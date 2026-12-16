@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import AuthenticationServices
+import UIKit
 
 // Talks to denverhalal.com app APIs + Supabase Auth REST.
 // Public keys come from GET /api/app/config (never hardcoded secrets).
@@ -103,6 +105,45 @@ final class Session: ObservableObject {
         acceptSession(json)
     }
 
+
+    // Google sign-in via Supabase OAuth in a secure web sheet.
+    // Redirect: denverhalal://auth-callback (must be added to Supabase
+    // Auth -> URL Configuration -> Redirect URLs). Tokens return in
+    // the URL fragment.
+    func signInWithGoogle() async throws {
+        await loadConfig()
+        guard let config, !config.supabaseURL.isEmpty else {
+            throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Sign-in is not configured yet."])
+        }
+        let redirect = "denverhalal://auth-callback"
+        var comps = URLComponents(string: config.supabaseURL + "/auth/v1/authorize")!
+        comps.queryItems = [
+            URLQueryItem(name: "provider", value: "google"),
+            URLQueryItem(name: "redirect_to", value: redirect),
+        ]
+        let callback: URL = try await withCheckedThrowingContinuation { cont in
+            let session = ASWebAuthenticationSession(url: comps.url!, callbackURLScheme: "denverhalal") { url, error in
+                if let url { cont.resume(returning: url) }
+                else { cont.resume(throwing: error ?? NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: "Google sign-in was cancelled."])) }
+            }
+            session.presentationContextProvider = GoogleAuthAnchor.shared
+            session.prefersEphemeralWebBrowserSession = false
+            GoogleAuthAnchor.shared.session = session
+            session.start()
+        }
+        let fragment = callback.fragment ?? ""
+        var params: [String: String] = [:]
+        for pair in fragment.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 { params[String(kv[0])] = String(kv[1]).removingPercentEncoding }
+        }
+        guard let token = params["access_token"] else {
+            throw NSError(domain: "auth", code: 0, userInfo: [NSLocalizedDescriptionKey: params["error_description"] ?? "Google sign-in failed."])
+        }
+        accessToken = token
+        await refreshAccount()
+    }
+
     func signOut() { accessToken = nil; email = ""; pointsBalance = nil; pointsUnlocked = false }
 
     func refreshAccount() async {
@@ -137,3 +178,15 @@ func sha256Hex(_ input: String) -> String {
 }
 
 func centsText(_ cents: Int) -> String { String(format: "$%.2f", Double(cents) / 100.0) }
+
+
+final class GoogleAuthAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static let shared = GoogleAuthAnchor()
+    var session: ASWebAuthenticationSession?
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow } ?? ASPresentationAnchor()
+    }
+}

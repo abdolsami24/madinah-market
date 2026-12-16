@@ -71,6 +71,10 @@ struct AccountView: View {
                         }
                     }
                     .frame(height: 44)
+                    Button("Sign in with Google") {
+                        Task { await run { try await session.signInWithGoogle() } }
+                    }
+                    .frame(height: 44)
                 }
             }
             if let message { Section { Text(message).foregroundStyle(.secondary) } }
