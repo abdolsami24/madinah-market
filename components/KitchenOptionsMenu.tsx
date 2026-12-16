@@ -18,6 +18,7 @@
 // the confirm dialog — nothing clears and nothing crashes.
 
 import { useState } from "react";
+import { getBrowserClient } from "@/lib/supabase/client";
 
 export default function KitchenOptionsMenu({
   accessToken,
@@ -96,6 +97,19 @@ export default function KitchenOptionsMenu({
             {orderIds.length === 0 && (
               <div className="k-menu-note">No orders on screen</div>
             )}
+            <button
+              type="button"
+              role="menuitem"
+              className="k-menu-item"
+              onClick={async () => {
+                setMenuOpen(false);
+                const supabase = getBrowserClient();
+                await supabase?.auth.signOut();
+                window.location.reload();
+              }}
+            >
+              Sign out
+            </button>
           </div>
         </>
       )}
