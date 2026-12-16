@@ -299,6 +299,43 @@ export function validatePickupTime(
   return null;
 }
 
+
+/**
+ * ASAP ordering guard (Sami 2026-12-15, his 9 PM test order was
+ * accepted silently): an order with NO scheduled time is only accepted
+ * inside today's window for its fulfillment type. Returns a customer
+ * message when closed, null when open. Scheduled pickup keeps using
+ * validatePickupTime. Curbside follows the pickup window.
+ */
+export function asapOrderingProblem(
+  fulfillment: string,
+  now = new Date(),
+  config: HoursConfig = DEFAULT_HOURS_CONFIG
+): string | null {
+  const parts = denverParts(now);
+  const pickup = pickupWindows(config)[parts.dayIndex];
+  if (fulfillment === "delivery") {
+    const delivery = deliveryWindows(config)[parts.dayIndex];
+    if (parts.minutes < delivery.open) {
+      return `We're closed right now — delivery opens today at ${formatMinutes(delivery.open)}. You can schedule a pickup for today instead.`;
+    }
+    if (parts.minutes > delivery.close) {
+      if (parts.minutes <= pickup.close) {
+        return `Delivery is closed for today (last delivery order ${formatMinutes(delivery.close)}) — pickup is still open until ${formatMinutes(pickup.close)}.`;
+      }
+      return `We're closed for today — we open tomorrow at ${formatMinutes(pickup.open)}. You can schedule your pickup for tomorrow.`;
+    }
+    return null;
+  }
+  if (parts.minutes < pickup.open) {
+    return `We're closed right now — we open today at ${formatMinutes(pickup.open)}. You can schedule your pickup for today.`;
+  }
+  if (parts.minutes > pickup.close) {
+    return `We're closed for today — we open tomorrow at ${formatMinutes(pickup.open)}. You can schedule your pickup for tomorrow.`;
+  }
+  return null;
+}
+
 /** "⏰ Pickup at 3:30 PM" style label for kitchen cards and tickets. */
 export function formatDenverTime(iso: string): string {
   return new Intl.DateTimeFormat("en-US", {

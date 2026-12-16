@@ -19,7 +19,7 @@ import { getPointsStatus, redemptionFor, redeemPointsForOrder, EARN_CENTS_PER_PO
 import { getSettings, getUnavailableIds } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
-import { validatePickupTime } from "@/lib/hours";
+import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +54,10 @@ export async function POST(req: Request) {
 
   const settings = await getSettings();
   if (!settings.ordering_enabled) return bad("Online ordering is currently closed. Please call us at 720-763-0786.", 403);
+  if (!scheduled_for) {
+    const closed = asapOrderingProblem(fulfillment);
+    if (closed) return bad(closed, 403);
+  }
   if (fulfillment === "pickup" && !settings.pickup_enabled) return bad("Pickup ordering is currently off. Please choose delivery or call us.");
   if (fulfillment === "delivery" && !settings.delivery_enabled) return bad("Delivery ordering is currently off. Please choose pickup or call us.");
 

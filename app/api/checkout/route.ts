@@ -36,7 +36,7 @@ import { getPointsStatus, redemptionFor, redeemPointsForOrder } from "@/lib/poin
 import { getSettings, getUnavailableIds, getHoursConfig } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
-import { validatePickupTime } from "@/lib/hours";
+import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
 import type Stripe from "stripe";
 
 export const dynamic = "force-dynamic";
@@ -98,6 +98,10 @@ export async function POST(req: Request) {
     const problem = validatePickupTime(body.scheduled_for, new Date(), await getHoursConfig());
     if (problem) return bad(problem);
     scheduled_for = new Date(body.scheduled_for).toISOString();
+  }
+  if (!scheduled_for) {
+    const closed = asapOrderingProblem(fulfillment, new Date(), await getHoursConfig());
+    if (closed) return NextResponse.json({ error: closed }, { status: 403 });
   }
 
   let lines;

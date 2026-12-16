@@ -83,6 +83,7 @@
 // Until Square is configured, NONE of this exists and the
 // pay-at-counter flow above runs byte-for-byte as before.
 
+import { asapOrderingProblem } from "@/lib/hours";
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals } from "@/lib/pricing";
 import { getFeeSettings } from "@/lib/fees";
@@ -184,6 +185,8 @@ export async function POST(req: Request) {
       403
     );
   }
+  const closedKiosk = asapOrderingProblem("pickup");
+  if (closedKiosk) return bad(closedKiosk + " Please order at the counter.", 403);
   if (!settings.pickup_enabled) {
     return bad("Pickup ordering is currently off. Please order at the counter.", 400);
   }

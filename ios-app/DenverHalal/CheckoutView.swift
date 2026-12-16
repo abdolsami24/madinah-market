@@ -40,6 +40,22 @@ struct CheckoutView: View {
         cart.subtotalCents + taxCents + tipCents + (fulfillment == "delivery" ? (deliveryCents ?? 0) : 0)
     }
 
+
+    // Closed-hours (Sami 2026-12-15): pickup Mon-Sat 10:00-19:45,
+    // Sun 10:00-18:45 Denver. After close the banner shows and
+    // Schedule (tomorrow) is preselected; server also blocks ASAP.
+    private var denverNow: (weekday: Int, minutes: Int) {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Denver")!
+        let c = cal.dateComponents([.weekday, .hour, .minute], from: Date())
+        return (c.weekday ?? 2, (c.hour ?? 12) * 60 + (c.minute ?? 0))
+    }
+    private var closedNow: Bool {
+        let n = denverNow
+        let close = n.weekday == 1 ? 18 * 60 + 45 : 19 * 60 + 45
+        return n.minutes < 600 || n.minutes > close
+    }
+
     var body: some View {
         Group {
             if let confirmedID = confirmedOrderID {
@@ -65,10 +81,29 @@ struct CheckoutView: View {
         }
         .navigationTitle("Checkout")
         .task { await session.loadConfig(); await session.refreshAccount() }
+        .onAppear {
+            if closedNow && !scheduleLater {
+                scheduleLater = true
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = TimeZone(identifier: "America/Denver")!
+                var c = cal.dateComponents([.year, .month, .day], from: Date())
+                c.hour = 10; c.minute = 0
+                if let today10 = cal.date(from: c) {
+                    pickupDate = denverNow.minutes > 600
+                        ? today10.addingTimeInterval(24 * 3600) : today10
+                }
+            }
+        }
     }
 
     private var checkoutForm: some View {
         Form {
+            if closedNow && !scheduleLater {
+                Section {
+                    Text("Closed now — we open at 10:00 AM. Schedule your pickup for tomorrow below.")
+                        .foregroundStyle(.red)
+                }
+            }
             Section("Bag") {
                 ForEach(cart.lines) { line in
                     HStack {
