@@ -21,7 +21,7 @@ struct AccountView: View {
                              ? "\(balance) points — unlocked, 50 pts = $2 off"
                              : "\(balance) points — spend $100 this month to unlock")
                     }
-                    Button("Sign Out") { session.signOut() }
+                    Button("Sign Out") { orders = []; session.signOut() }
                 }
                 if !orders.isEmpty {
                     Section("Your orders") {

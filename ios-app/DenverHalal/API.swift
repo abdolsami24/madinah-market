@@ -24,7 +24,10 @@ struct APIError: Decodable { let error: String?; let code: String? }
 @MainActor
 final class Session: ObservableObject {
     @Published var accessToken: String? {
-        didSet { UserDefaults.standard.set(accessToken, forKey: "accessToken") }
+        didSet {
+            if let accessToken { UserDefaults.standard.set(accessToken, forKey: "accessToken") }
+            else { UserDefaults.standard.removeObject(forKey: "accessToken") }
+        }
     }
     @Published var email: String = ""
     @Published var pointsBalance: Int?
@@ -144,7 +147,10 @@ final class Session: ObservableObject {
         await refreshAccount()
     }
 
-    func signOut() { accessToken = nil; email = ""; pointsBalance = nil; pointsUnlocked = false }
+    func signOut() {
+        objectWillChange.send()
+        accessToken = nil; email = ""; pointsBalance = nil; pointsUnlocked = false
+    }
 
     func refreshAccount() async {
         guard isSignedIn else { return }
