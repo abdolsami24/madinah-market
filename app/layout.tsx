@@ -22,6 +22,16 @@ export const metadata: Metadata = {
   title: "Madinah Market — Halal Kabobs in Aurora, CO",
   description:
     "Madinah Market — Aurora, Colorado · 100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online. 3126 S Parker Rd, Aurora, CO. Call 720-763-0786.",
+  metadataBase: new URL("https://www.denverhalal.com"),
+  openGraph: {
+    title: "Madinah Market — Halal Kabobs in Aurora, CO",
+    description: "100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online.",
+    url: "https://www.denverhalal.com",
+    siteName: "Madinah Market",
+    images: ["/logo.png"],
+    type: "website",
+  },
+  twitter: { card: "summary_large_image", images: ["/logo.png"] },
   manifest: "/manifest.webmanifest",
   icons: {
     icon: "/icons/icon-192.png",
