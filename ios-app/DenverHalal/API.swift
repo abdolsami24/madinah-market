@@ -92,11 +92,11 @@ final class Session: ObservableObject {
         return json
     }
 
-    private func acceptSession(_ json: [String: Any]) {
+    private func acceptSession(_ json: [String: Any], refreshAccountAfter: Bool = true) {
         accessToken = json["access_token"] as? String
         if let rt = json["refresh_token"] as? String { refreshToken = rt }
         if let user = json["user"] as? [String: Any] { email = user["email"] as? String ?? email }
-        Task { await refreshAccount() }
+        if refreshAccountAfter { Task { await refreshAccount() } }
     }
 
     func signIn(email: String, password: String) async throws {
@@ -185,10 +185,11 @@ final class Session: ObservableObject {
     }
 
     func refreshSessionIfNeeded() async {
-        guard let refreshToken else { return }
+        guard let current = refreshToken else { return }
         if let json = try? await supabaseAuth("/auth/v1/token?grant_type=refresh_token",
-                                              body: ["refresh_token": refreshToken]) {
-            acceptSession(json)
+                                              body: ["refresh_token": current]) {
+            guard refreshToken == current else { return }
+            acceptSession(json, refreshAccountAfter: false)
         }
     }
 
