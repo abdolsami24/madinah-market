@@ -3066,4 +3066,4 @@ a.footer-line:hover { color: var(--terra); }
 }
 
 /* Android nav bar cover fix (Sami 2026-12-16) */
-.checkout-actions, .sheet-actions { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)) !important; }
+.sheet-bar { margin-bottom: calc(0.7rem + env(safe-area-inset-bottom, 0px)) !important; }
