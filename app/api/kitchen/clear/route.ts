@@ -66,8 +66,7 @@ export async function POST(req: Request) {
     // Nothing on screen — clearing an empty screen is a no-op success.
     return NextResponse.json({ ok: true, cleared: 0 });
   }
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const startOfDay = new Date(Date.now() - 24*60*60*1000);
   const supabase = getServiceClient();
   const { data, error } = await supabase
     .from("orders")
