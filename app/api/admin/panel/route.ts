@@ -198,6 +198,17 @@ export async function POST(req: Request) {
             "You can't change your own role — that would lock you out of Admin."
           );
         }
+        // Fixed roles (Sami, 2026-12-16): only two emails may hold roles.
+        {
+          const sb = getServiceClient();
+          const { data: target } = await sb.auth.admin.getUserById(id);
+          const email = (target?.user?.email ?? "").toLowerCase();
+          const allowed =
+            (email === "abdolsami24@gmail.com" && role === "staff") ||
+            (email === "market3126@gmail.com" && role === "kitchen") ||
+            role === "customer";
+          if (!allowed) throw new Error("Fixed roles: abdolsami24@gmail.com=Admin, market3126@gmail.com=Kitchen, everyone else Customer.");
+        }
         await setStaffRole(id, role);
         await logAudit(actor, "staff.set_role", { id, role });
         return NextResponse.json({ ok: true });

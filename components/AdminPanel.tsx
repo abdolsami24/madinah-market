@@ -3084,11 +3084,8 @@ export default function AdminPanel() {
       <section className="ops-card">
         <h3>Accounts</h3>
         <p className="ops-muted">
-          <strong>Kitchen</strong> = kitchen portal only — the right login for employees
-          and the restaurant tablets. <strong>Staff</strong> = kitchen + this Admin panel.
-          <strong> Customer</strong> = no portal access. To give an employee a kitchen
-          login: they create an account on the website with their email and password,
-          then you set them to Kitchen here.
+          Fixed roles (Sami): <strong>abdolsami24@gmail.com</strong> = Admin,{' '}
+          <strong>market3126@gmail.com</strong> = Kitchen. Everyone else is a Customer.
         </p>
         {!staffData.emails_available && (
           <div className="fee-msg err">
@@ -3117,6 +3114,7 @@ export default function AdminPanel() {
                     <span className={`ops-chip${p.role === "staff" ? " strong" : ""}`}>{p.role}</span>
                     <div className="ops-btn-row" style={{ marginTop: 6 }}>
                       {roleChoices
+                        .filter(() => false)
                         .filter((c) => c.role !== p.role)
                         .map((c) => (
                           <button
