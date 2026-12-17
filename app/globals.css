@@ -1364,7 +1364,7 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 0.9rem;
+  bottom: calc(0.9rem + env(safe-area-inset-bottom, 0px));
   width: min(560px, calc(100% - 1.2rem));
   background: var(--terra);
   color: #FFFEFA;
@@ -3064,3 +3064,6 @@ a.footer-line:hover { color: var(--terra); }
   .ops-workspace { padding: 1.2rem 1rem 3rem; }
   .ops-cat-row { grid-template-columns: minmax(0, 1fr) auto; }
 }
+
+/* Android nav bar cover fix (Sami 2026-12-16) */
+.checkout-actions, .sheet-actions { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)) !important; }
