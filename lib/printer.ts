@@ -668,12 +668,11 @@ export function buildTicketText(
   const dash = "-".repeat(W);
   // Flash Order style (Sami, 2026-12-16): name first, clean lines.
   const custName = order.customer_name?.trim() || `Order #${order.id}`;
+  for (let i = 0; i < 6; i++) lines.push("");
+  lines.push(denverDateTime(order.created_at));
   lines.push(...wrap(custName));
   lines.push(...wrap(`Online Order ${formatCents(order.total_cents)} Payment`));
   lines.push(rule);
-  lines.push(denverDateTime(order.created_at));
-  lines.push("Recipient:");
-  lines.push(...wrap(custName));
   if (order.scheduled_for) {
     // Scheduled ("for later") orders get a boxed banner instead of one
     // small line — a plain-text ticket has a single font size, so caps,
