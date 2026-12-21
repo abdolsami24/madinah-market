@@ -5,6 +5,7 @@
 // Otherwise the email is written to the server log so nothing is silently lost.
 
 import { formatCents } from "./menu";
+import { formatMonthlyOrderNumber } from "./orderNumber";
 
 export interface NotifyOrder {
   id: number;
@@ -29,17 +30,20 @@ export interface NotifyOrder {
   tip_cents: number;
   total_cents: number;
   payment_status: string;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
 }
 
 export async function notifyOwner(order: NotifyOrder): Promise<void> {
-  const subject = `Madinah Market — New ${order.fulfillment} order #${order.id} (${formatCents(
+  const subject = `Madinah Market — New ${order.fulfillment} order ${formatMonthlyOrderNumber(order)} (${formatCents(
     order.total_cents
   )})`;
   const lines = (order.items_json ?? [])
     .map((l) => `  ${l.qty} x ${l.name} — ${formatCents(l.line_total_cents)}`)
     .join("\n");
   const text = [
-    `New order #${order.id} — ${order.fulfillment.toUpperCase()} (${order.payment_status})`,
+    `New order ${formatMonthlyOrderNumber(order)} — ${order.fulfillment.toUpperCase()} (${order.payment_status})`,
     `Customer: ${order.customer_name ?? "-"}  Phone: ${order.customer_phone ?? "-"}`,
     order.note?.trim() ? `Note: ${order.note.trim()}` : "",
     order.fulfillment === "delivery" ? `Delivery address: ${order.delivery_address ?? "-"}` : "",

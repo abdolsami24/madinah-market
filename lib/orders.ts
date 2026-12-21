@@ -10,6 +10,7 @@ import { dispatchDeliveryForOrder, getDeliverySettings, registerHouseDelivery } 
 import { smsOrderConfirmed } from "./sms";
 import { sendOrderToFreshKds } from "./freshkds";
 import { earnPointsForPaidOrder } from "./points";
+import { denverMonthKey } from "./orderNumber";
 
 export type OrderRow = NotifyOrder &
   ShipdayOrder & {
@@ -47,6 +48,11 @@ export type OrderRow = NotifyOrder &
     freshkds_status?: string | null;
     freshkds_error?: string | null;
     freshkds_sent_at?: string | null;
+    // Monthly order number — optional because the columns arrive
+    // with supabase/monthly-order-number-schema.sql; absent on a
+    // not-yet-migrated DB (displays fall back to the internal id).
+    monthly_key?: string | null;
+    monthly_number?: number | null;
   };
 
 export async function getOrder(orderId: number): Promise<OrderRow | null> {
@@ -58,6 +64,71 @@ export async function getOrder(orderId: number): Promise<OrderRow | null> {
     .maybeSingle();
   if (error) throw error;
   return (data as OrderRow) ?? null;
+}
+
+/**
+ * Assigns the monthly display number (#01, #02, … restarting every
+ * Denver month — owner's rule, 2026-12-21) to a just-paid order.
+ * Real paid orders only, never test_paid. Best-effort and fail-soft:
+ * before supabase/monthly-order-number-schema.sql runs the columns do
+ * not exist and this quietly does nothing (every display then falls
+ * back to the internal id). Two orders paid in the same instant can
+ * pick the same next number — the unique index rejects one, which
+ * retries with the following number. Never throws: a numbering
+ * hiccup must never block a payment or its side-effects. On success
+ * the passed order object is updated in place so the owner email,
+ * SMS, Fresh KDS and later ticket prints all show the monthly
+ * number.
+ */
+async function assignMonthlyOrderNumber(order: OrderRow): Promise<void> {
+  if (order.payment_status !== "paid") return;
+  if (typeof order.monthly_number === "number" && order.monthly_number > 0) return;
+  const supabase = getServiceClient();
+  const monthKey = denverMonthKey(new Date());
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const { data: top, error: topError } = await supabase
+        .from("orders")
+        .select("monthly_number")
+        .eq("monthly_key", monthKey)
+        .not("monthly_number", "is", null)
+        .order("monthly_number", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (topError) return; // columns not migrated yet — fail soft
+      const next = ((top?.monthly_number as number | null) ?? 0) + 1;
+      const { data, error } = await supabase
+        .from("orders")
+        .update({ monthly_key: monthKey, monthly_number: next })
+        .eq("id", order.id)
+        .is("monthly_number", null)
+        .select("monthly_key, monthly_number")
+        .maybeSingle();
+      if (data) {
+        order.monthly_key = data.monthly_key as string;
+        order.monthly_number = data.monthly_number as number;
+        return;
+      }
+      if (error) {
+        // 23505 = unique violation: another order took this number
+        // first — recompute and retry. Anything else: fail soft.
+        if ((error as { code?: string }).code === "23505") continue;
+        console.error("[orders] monthly number assign failed:", error);
+        return;
+      }
+      // No row updated and no error: the order already has a number
+      // (assigned concurrently) — adopt it for the side-effects.
+      const fresh = await getOrder(order.id).catch(() => null);
+      if (fresh?.monthly_number) {
+        order.monthly_key = fresh.monthly_key;
+        order.monthly_number = fresh.monthly_number;
+      }
+      return;
+    } catch (err) {
+      console.error("[orders] monthly number assign failed:", err);
+      return;
+    }
+  }
 }
 
 /**
@@ -105,6 +176,11 @@ export async function markOrderPaid(
   } catch (err) {
     console.error("[orders] auto-accept failed:", err);
   }
+
+  // Monthly display number (#01 restarting each Denver month) —
+  // assigned before every side-effect below so the owner email, SMS
+  // and Fresh KDS all carry it. Fail-soft, never blocks payment.
+  await assignMonthlyOrderNumber(updated);
 
   // Loyalty: award points to the signed-in customer (best-effort,
   // idempotent — re-running the webhook never double-awards).

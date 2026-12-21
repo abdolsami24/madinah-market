@@ -1,8 +1,9 @@
 // GET /api/board-orders
 // PUBLIC, SAFE feed for the customer TV board. Returns ONLY: id,
-// kitchen_status, payment_status, fulfillment, created_at — never
-// names, phones, addresses or prices. (Fulfillment rides along so the
-// board can mark curbside orders and word its READY flash for them.)
+// kitchen_status, payment_status, fulfillment, created_at, plus the
+// monthly display number — never names, phones, addresses or prices.
+// (Fulfillment rides along so the board can mark curbside orders and
+// word its READY flash for them.)
 //
 // Real-launch rule: only PAID orders from the last 4 hours; cancelled
 // never appears. When NEXT_PUBLIC_BOARD_TEST_MODE=true the rule is
@@ -16,8 +17,19 @@
 
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
 export const dynamic = "force-dynamic";
+
+interface BoardRow {
+  id: number;
+  kitchen_status: string;
+  payment_status: string;
+  fulfillment: string;
+  created_at: string;
+  monthly_key?: string | null;
+  monthly_number?: number | null;
+}
 
 export async function GET() {
   if (!supabaseConfigured()) {
@@ -25,46 +37,68 @@ export async function GET() {
   }
   const testMode = process.env.NEXT_PUBLIC_BOARD_TEST_MODE === "true";
   const supabase = getServiceClient();
-  let query = supabase
-    .from("orders")
-    .select("id, kitchen_status, payment_status, fulfillment, created_at")
-    .not("kitchen_status", "in", '("completed","cancelled")')
-    .order("created_at", { ascending: true })
-    .limit(60);
+  // Monthly display number (#01 restarting each month) when the
+  // monthly schema has run; the board shows display_number and the
+  // internal id stays only as the row key. Pre-migration the first
+  // query errors and we retry without the monthly columns.
+  const baseCols = "id, kitchen_status, payment_status, fulfillment, created_at";
+  const monthlyCols = `${baseCols}, monthly_key, monthly_number`;
 
-  if (testMode) {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    query = query.gte("created_at", startOfDay.toISOString());
-  } else {
-    const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
-    query = query
-      .eq("payment_status", "paid")
-      .gte("created_at", fourHoursAgo.toISOString());
+  const runActiveQuery = async (cols: string) => {
+    let query = supabase
+      .from("orders")
+      .select(cols)
+      .not("kitchen_status", "in", '("completed","cancelled")')
+      .order("created_at", { ascending: true })
+      .limit(60);
+    if (testMode) {
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      query = query.gte("created_at", startOfDay.toISOString());
+    } else {
+      const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
+      query = query
+        .eq("payment_status", "paid")
+        .gte("created_at", fourHoursAgo.toISOString());
+    }
+    return query;
+  };
+
+  let { data, error } = await runActiveQuery(monthlyCols);
+  if (error) {
+    ({ data, error } = await runActiveQuery(baseCols));
   }
-
-  const { data, error } = await query;
   if (error) {
     console.error("[board-orders] query failed:", error);
     return NextResponse.json({ orders: [] });
   }
 
   const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  const { data: doneData } = await supabase
-    .from("orders")
-    .select("id, kitchen_status, payment_status, fulfillment, created_at")
-    .eq("kitchen_status", "completed")
-    .in("payment_status", ["paid", "test_paid"])
-    .gte("created_at", fifteenMinAgo)
-    .order("created_at", { ascending: true })
-    .limit(60);
-  const doneAsReady = (doneData ?? []).map((o) => ({
+  const runDoneQuery = async (cols: string) =>
+    supabase
+      .from("orders")
+      .select(cols)
+      .eq("kitchen_status", "completed")
+      .in("payment_status", ["paid", "test_paid"])
+      .gte("created_at", fifteenMinAgo)
+      .order("created_at", { ascending: true })
+      .limit(60);
+  let { data: doneData, error: doneError } = await runDoneQuery(monthlyCols);
+  if (doneError) {
+    ({ data: doneData } = await runDoneQuery(baseCols));
+  }
+  const doneAsReady = ((doneData ?? []) as unknown as BoardRow[]).map((o) => ({
     ...o,
     kitchen_status: "ready",
   }));
 
-  const orders = [...(data ?? []), ...doneAsReady].sort((a, b) =>
-    String(a.created_at).localeCompare(String(b.created_at))
-  );
+  const orders = [...((data ?? []) as unknown as BoardRow[]), ...doneAsReady]
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+    .map((o) => ({
+      ...o,
+      monthly_key: o.monthly_key ?? null,
+      monthly_number: o.monthly_number ?? null,
+      display_number: formatMonthlyOrderNumber(o),
+    }));
   return NextResponse.json({ orders, test_mode: testMode });
 }

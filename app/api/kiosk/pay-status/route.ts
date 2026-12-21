@@ -16,6 +16,7 @@
 import { NextResponse } from "next/server";
 import { supabaseConfigured } from "@/lib/supabase/server";
 import { isKioskUnlocked } from "@/lib/kioskLock";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import {
   clearSquareOrder,
   finalizeSquareOrder,
@@ -52,7 +53,13 @@ export async function GET(req: Request) {
   if (!order) return bad("Order not found.", 404);
 
   if (order.payment_status === "paid" || order.payment_status === "test_paid") {
-    return NextResponse.json({ pay_status: "paid", order_id: orderId });
+    return NextResponse.json({
+      pay_status: "paid",
+      order_id: orderId,
+      monthly_key: order.monthly_key ?? null,
+      monthly_number: order.monthly_number ?? null,
+      display_number: formatMonthlyOrderNumber(order),
+    });
   }
   if (
     order.kitchen_status === "cleared" ||
@@ -67,7 +74,18 @@ export async function GET(req: Request) {
       const checkout = await getTerminalCheckout(order.square_checkout_id);
       if (checkout.status === "COMPLETED") {
         await finalizeSquareOrder(orderId, checkout.payment_ids[0] ?? null);
-        return NextResponse.json({ pay_status: "paid", order_id: orderId });
+        // Re-read so the kiosk done screen shows the monthly number
+        // markOrderPaid just assigned.
+        const fresh = await getSquareOrder(orderId).catch(() => null);
+        return NextResponse.json({
+          pay_status: "paid",
+          order_id: orderId,
+          monthly_key: fresh?.monthly_key ?? null,
+          monthly_number: fresh?.monthly_number ?? null,
+          display_number: formatMonthlyOrderNumber(
+            fresh ?? { id: orderId }
+          ),
+        });
       }
       if (
         checkout.status === "CANCELED" ||

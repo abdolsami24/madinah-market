@@ -7,9 +7,17 @@
 // button, announces "Order number N is ready".
 
 import { useEffect, useRef, useState } from "react";
+import {
+  formatMonthlyOrderNumber,
+  monthlyOrderNumberValue,
+} from "@/lib/orderNumber";
 
 interface BoardOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
+  display_number?: string;
   kitchen_status: string;
   payment_status: string;
   fulfillment?: string;
@@ -22,7 +30,7 @@ export default function DisplayPage() {
   const [orders, setOrders] = useState<BoardOrder[]>([]);
   const [testMode, setTestMode] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
-  const [flashId, setFlashId] = useState<number | null>(null);
+  const [flashOrder, setFlashOrder] = useState<BoardOrder | null>(null);
   const [flashCurbside, setFlashCurbside] = useState(false);
   const knownReadyRef = useRef<Set<number>>(new Set());
   const firstLoadRef = useRef(true);
@@ -41,17 +49,19 @@ export default function DisplayPage() {
         if (!firstLoadRef.current) {
           const fresh = readyNow.find((o) => !knownReadyRef.current.has(o.id));
           if (fresh) {
-            setFlashId(fresh.id);
+            setFlashOrder(fresh);
             setFlashCurbside(fresh.fulfillment === "curbside");
             if (soundOn) {
               try {
-                const utter = new SpeechSynthesisUtterance(`Order number ${fresh.id} is ready`);
+                const utter = new SpeechSynthesisUtterance(
+                  `Order number ${monthlyOrderNumberValue(fresh)} is ready`
+                );
                 window.speechSynthesis.speak(utter);
               } catch {
                 /* voice is optional */
               }
             }
-            setTimeout(() => setFlashId(null), 6000);
+            setTimeout(() => setFlashOrder(null), 6000);
           }
         }
         knownReadyRef.current = new Set(readyNow.map((o) => o.id));
@@ -73,10 +83,10 @@ export default function DisplayPage() {
 
   return (
     <div className="display-body">
-      {flashId !== null && (
+      {flashOrder !== null && (
         <div className="ready-flash">
           <div className="label">ORDER READY</div>
-          <div className="big">#{flashId}</div>
+          <div className="big">{formatMonthlyOrderNumber(flashOrder)}</div>
           <div className="label">
             {flashCurbside ? "🚗 We're bringing it out to your car" : "Please come to the counter"}
           </div>
@@ -97,7 +107,7 @@ export default function DisplayPage() {
             <div className="display-nums">
               {preparing.map((o) => (
                 <div className="display-num" key={o.id}>
-                  #{o.id}
+                  {formatMonthlyOrderNumber(o)}
                   {o.fulfillment === "curbside" ? " 🚗" : ""}
                 </div>
               ))}
@@ -109,7 +119,7 @@ export default function DisplayPage() {
             <div className="display-nums">
               {ready.map((o) => (
                 <div className="display-num" key={o.id}>
-                  #{o.id}
+                  {formatMonthlyOrderNumber(o)}
                   {o.fulfillment === "curbside" ? " 🚗" : ""}
                 </div>
               ))}

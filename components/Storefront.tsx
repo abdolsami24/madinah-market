@@ -26,6 +26,7 @@ import {
   type CartLine,
 } from "@/lib/cartClient";
 import DishPopup from "./DishPopup";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import CurbsideHere from "./CurbsideHere";
 import { checkoutOffersCurbside, type Fulfillment } from "@/lib/fulfillment";
 import {
@@ -160,6 +161,13 @@ export default function Storefront({
   const [error, setError] = useState("");
   const [placing, setPlacing] = useState(false);
   const [successOrder, setSuccessOrder] = useState<number | null>(null);
+  // Monthly display number (#01 restarting each month) for the
+  // success banner — resolved after payment via /api/track-order;
+  // null until then (banner falls back to the internal id).
+  const [successMonthly, setSuccessMonthly] = useState<{
+    monthly_key?: string | null;
+    monthly_number?: number | null;
+  } | null>(null);
   // The just-placed order's fulfillment + phone (kept in sessionStorage
   // across the Stripe redirect) — drives the curbside "I'm here" button
   // on the confirmation banner.
@@ -175,6 +183,51 @@ export default function Storefront({
     total_cents?: number;
     guest?: boolean;
   } | null>(null);
+  // Resolve the success banner's monthly order number. The Stripe
+  // webhook assigns it at payment, which can land a moment after the
+  // redirect back — retry a few times, then keep the id fallback.
+  useEffect(() => {
+    if (successOrder === null || !lastOrder?.phone || lastOrder.id !== successOrder) {
+      return;
+    }
+    let cancelled = false;
+    let tries = 0;
+    const attempt = async () => {
+      tries += 1;
+      try {
+        const res = await fetch("/api/track-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: successOrder, phone: lastOrder.phone }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          found?: boolean;
+          order?: {
+            monthly_key?: string | null;
+            monthly_number?: number | null;
+          };
+        } | null;
+        if (cancelled) return;
+        if (data?.found && data.order?.monthly_number) {
+          setSuccessMonthly({
+            monthly_key: data.order.monthly_key ?? null,
+            monthly_number: data.order.monthly_number,
+          });
+          return;
+        }
+      } catch {
+        /* retry below */
+      }
+      if (!cancelled && tries < 5) {
+        setTimeout(attempt, 2000);
+      }
+    };
+    void attempt();
+    return () => {
+      cancelled = true;
+    };
+  }, [successOrder, lastOrder]);
+
   const [qrSource, setQrSource] = useState(false);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [accountName, setAccountName] = useState<string | null>(null);
@@ -1506,7 +1559,17 @@ export default function Storefront({
       <main className="wrap wrap-wide">
         {successOrder !== null && (
           <div className="success-banner">
-            ✅ <strong>Order #{successOrder} received!</strong> Thank you — we are on it.
+            ✅{" "}
+            <strong>
+              Order{" "}
+              {formatMonthlyOrderNumber({
+                id: successOrder,
+                monthly_key: successMonthly?.monthly_key ?? null,
+                monthly_number: successMonthly?.monthly_number ?? null,
+              })}{" "}
+              received!
+            </strong>{" "}
+            Thank you — we are on it.
             {lastOrder?.id === successOrder && lastOrder.scheduled_for && (
               <>
                 <br />

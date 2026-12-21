@@ -7,6 +7,8 @@
 
 import { normalizePhone } from "./shipday";
 import { siteUrl } from "./stripe";
+import { formatMonthlyOrderNumber } from "./orderNumber";
+import { getServiceClient, supabaseConfigured } from "./supabase/server";
 
 export function twilioConfigured(): boolean {
   return Boolean(
@@ -72,6 +74,10 @@ export async function sendSms(to: string, body: string): Promise<boolean> {
 
 interface SmsOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs
+   *  or when the caller's select did not fetch it (resolved below). */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   customer_phone: string | null;
   fulfillment: string;
   // Twilio A2P consent: customer texts go ONLY to orders whose
@@ -80,6 +86,39 @@ interface SmsOrder {
   // false, null, or a row from before the column existed — means
   // NO texts. This is the rule that keeps the campaign compliant.
   sms_consent?: boolean | null;
+}
+
+/**
+ * The order number as the customer sees it: the monthly number
+ * (#01 restarting each Denver month), falling back to the internal
+ * id. Callers that fetched the order with an explicit column list
+ * may not carry monthly_number — resolve it with one fail-soft
+ * lookup so every text shows the same number as the kitchen/ticket.
+ * The track URL always keeps the internal id (unique forever).
+ */
+async function displayNumber(order: SmsOrder): Promise<string> {
+  if (typeof order.monthly_number === "number" && order.monthly_number > 0) {
+    return formatMonthlyOrderNumber(order);
+  }
+  try {
+    if (supabaseConfigured()) {
+      const { data } = await getServiceClient()
+        .from("orders")
+        .select("monthly_key, monthly_number")
+        .eq("id", order.id)
+        .maybeSingle();
+      if (data?.monthly_number) {
+        return formatMonthlyOrderNumber({
+          id: order.id,
+          monthly_key: data.monthly_key as string | null,
+          monthly_number: data.monthly_number as number,
+        });
+      }
+    }
+  } catch {
+    /* pre-migration or lookup hiccup — fall back to the internal id */
+  }
+  return formatMonthlyOrderNumber(order);
 }
 
 export function trackUrl(orderId: number): string {
@@ -97,7 +136,7 @@ export async function smsOrderConfirmed(order: SmsOrder): Promise<void> {
         : "pickup";
   await sendSms(
     order.customer_phone,
-    `Madinah Market: Thank you! Your ${kind} order #${order.id} is confirmed. Track it here: ${trackUrl(order.id)}`
+    `Madinah Market: Thank you! Your ${kind} order ${await displayNumber(order)} is confirmed. Track it here: ${trackUrl(order.id)}`
   );
 }
 
@@ -111,13 +150,13 @@ export async function smsPickupReady(order: SmsOrder): Promise<void> {
   if (order.fulfillment === "curbside") {
     await sendSms(
       order.customer_phone,
-      `Madinah Market: Good news — your order #${order.id} is READY and we're bringing it out to your car now. 🚗`
+      `Madinah Market: Good news — your order ${await displayNumber(order)} is READY and we're bringing it out to your car now. 🚗`
     );
     return;
   }
   await sendSms(
     order.customer_phone,
-    `Madinah Market: Good news — your order #${order.id} is READY for pickup at 3126 S Parker Rd, Aurora. See you soon!`
+    `Madinah Market: Good news — your order ${await displayNumber(order)} is READY for pickup at 3126 S Parker Rd, Aurora. See you soon!`
   );
 }
 
@@ -135,7 +174,7 @@ export async function smsDeliveryOnItsWay(
   const url = link && link.startsWith("http") ? link : trackUrl(order.id);
   await sendSms(
     order.customer_phone,
-    `Madinah Market: Good news — your order #${order.id} is on its way! Track it live here: ${url}`
+    `Madinah Market: Good news — your order ${await displayNumber(order)} is on its way! Track it live here: ${url}`
   );
 }
 
@@ -144,6 +183,6 @@ export async function smsDeliveryDelivered(order: SmsOrder): Promise<void> {
   if (order.sms_consent !== true || !order.customer_phone) return;
   await sendSms(
     order.customer_phone,
-    `Madinah Market: Your order #${order.id} has been delivered. Enjoy your meal! Questions? Call 720-763-0786.`
+    `Madinah Market: Your order ${await displayNumber(order)} has been delivered. Enjoy your meal! Questions? Call 720-763-0786.`
   );
 }

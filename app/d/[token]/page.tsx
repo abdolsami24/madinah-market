@@ -12,6 +12,7 @@
 import type { Metadata } from "next";
 import { getOrderByDriverToken } from "@/lib/delivery";
 import { formatCents } from "@/lib/menu";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import DriverDeliveredButton from "@/components/DriverDeliveredButton";
 import DriverLocationShare from "@/components/DriverLocationShare";
 
@@ -62,7 +63,7 @@ export default async function DriverPage({
     <main style={wrap}>
       <div>
         <div style={{ fontSize: "0.95rem", color: "#666" }}>
-          🏠 HOUSE DELIVERY — Order #{order.id}
+          🏠 HOUSE DELIVERY — Order {formatMonthlyOrderNumber(order)}
         </div>
         <div style={{ fontSize: "1.6rem", fontWeight: 800 }}>
           {order.customer_name ?? "Customer"}

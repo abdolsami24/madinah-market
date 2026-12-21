@@ -17,6 +17,7 @@ import { formatCents, type MenuItem } from "@/lib/menu";
 import { minutesToInputValue, type HoursConfig } from "@/lib/hours";
 import { deliveryStatusLabel } from "@/lib/deliveryStatus";
 import { adminStatusLabel } from "@/lib/kitchenStatus";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import QrCode from "@/components/QrCode";
 
 // Reserved dish_photos ids for the homepage hero (mirror lib/admin.ts —
@@ -131,6 +132,9 @@ interface PanelOrderLine {
 
 interface PanelOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   user_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
@@ -930,7 +934,7 @@ export default function AdminPanel() {
               <tbody>
                 {overview.recent.map((o) => (
                   <tr key={o.id}>
-                    <td>#{o.id}</td>
+                    <td>{formatMonthlyOrderNumber(o)}</td>
                     <td>{fmtTime(o.created_at)}</td>
                     <td>{o.customer_name ?? "—"}</td>
                     <td>{o.fulfillment}</td>
@@ -1002,7 +1006,7 @@ export default function AdminPanel() {
                   onClick={() => setSelectedOrderId(o.id)}
                 >
                   <strong>
-                    #{o.id} · {o.customer_name ?? "Guest"}
+                    {formatMonthlyOrderNumber(o)} · {o.customer_name ?? "Guest"}
                   </strong>
                   <span>
                     {fmtTime(o.created_at)} ·{" "}
@@ -1025,7 +1029,7 @@ export default function AdminPanel() {
             {selectedOrder && (
               <div className="ops-editor">
                 <h2>
-                  Order #{selectedOrder.id}
+                  Order {formatMonthlyOrderNumber(selectedOrder)}
                   <span className="ops-chip">{adminStatusLabel(selectedOrder)}</span>
                   <span className="ops-chip">{selectedOrder.payment_status}</span>
                 </h2>
@@ -1288,7 +1292,7 @@ export default function AdminPanel() {
                                 deliveryAct(
                                   selectedOrder.id,
                                   "retry",
-                                  `Delivery for order #${selectedOrder.id} dispatched to DoorDash.`
+                                  `Delivery for order ${formatMonthlyOrderNumber(selectedOrder)} dispatched to DoorDash.`
                                 )
                               }
                             >
@@ -1304,7 +1308,7 @@ export default function AdminPanel() {
                               deliveryAct(
                                 selectedOrder.id,
                                 "refresh",
-                                `Delivery status for order #${selectedOrder.id} refreshed.`
+                                `Delivery status for order ${formatMonthlyOrderNumber(selectedOrder)} refreshed.`
                               )
                             }
                           >
@@ -1446,10 +1450,10 @@ export default function AdminPanel() {
                         className="ops-btn danger"
                         disabled={busy}
                         onClick={async () => {
-                          if (!window.confirm(`Cancel order #${selectedOrder.id}?`)) return;
+                          if (!window.confirm(`Cancel order ${formatMonthlyOrderNumber(selectedOrder)}?`)) return;
                           await panelAct(
                             { action: "set_order_status", order_id: selectedOrder.id, status: "cancelled" },
-                            `Order #${selectedOrder.id} cancelled.`
+                            `Order ${formatMonthlyOrderNumber(selectedOrder)} cancelled.`
                           ).catch(() => {});
                           await loadOrders();
                         }}

@@ -389,6 +389,9 @@ interface SquareOrderRow {
   kitchen_status: string;
   square_checkout_id?: string | null;
   square_payment_id?: string | null;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
 }
 
 /** Reads an order with its Square columns; retries without them when
@@ -397,6 +400,18 @@ export async function getSquareOrder(
   orderId: number
 ): Promise<SquareOrderRow | null> {
   const supabase = getServiceClient();
+  // Top tier also carries the monthly display number for the kiosk
+  // done screen; pre-monthly-migration it errors and we fall through.
+  const withMonthly = await supabase
+    .from("orders")
+    .select(
+      "id, payment_status, kitchen_status, square_checkout_id, square_payment_id, monthly_key, monthly_number"
+    )
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!withMonthly.error) {
+    return (withMonthly.data as SquareOrderRow) ?? null;
+  }
   const withSquare = await supabase
     .from("orders")
     .select("id, payment_status, kitchen_status, square_checkout_id, square_payment_id")

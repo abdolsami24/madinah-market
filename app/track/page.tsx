@@ -21,9 +21,14 @@ import {
 } from "@/lib/deliveryStatus";
 import { LAST_ORDER_KEY, resolveTrackAutoLookup } from "@/lib/lastOrder";
 import { formatPickupWhenLabel } from "@/lib/hours";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
 interface TrackedOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
+  display_number?: string;
   items: {
     name: string;
     qty: number;
@@ -220,7 +225,7 @@ export default function TrackPage() {
         {order && (
           <section className="panel">
             <h3>
-              Order #{order.id} —{" "}
+              Order {formatMonthlyOrderNumber(order)} —{" "}
               {order.fulfillment === "delivery"
                 ? "🛵 Delivery"
                 : order.fulfillment === "curbside"

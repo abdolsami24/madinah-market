@@ -25,6 +25,9 @@ export const KITCHEN_STATUSES = [
 
 export interface PanelOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   user_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
@@ -231,32 +234,45 @@ export interface OrderFilters {
 export async function listPanelOrders(filters: OrderFilters): Promise<PanelOrder[]> {
   try {
     const supabase = getServiceClient();
-    let query = supabase
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(Math.min(Math.max(filters.limit ?? 200, 1), 500));
-    if (filters.status && filters.status !== "all") {
-      // One-tap flow filters: "accepted" matches every legacy
-      // in-progress status; anything unrecognised falls back to an
-      // exact match so the API stays tolerant of old callers.
-      const mapped = statusFilterStatuses(filters.status);
-      query = mapped
-        ? query.in("kitchen_status", mapped)
-        : query.eq("kitchen_status", filters.status);
-    }
-    if (filters.payment && filters.payment !== "all") {
-      query = query.eq("payment_status", filters.payment);
-    }
-    if (filters.from) query = query.gte("created_at", filters.from);
-    if (filters.to) query = query.lte("created_at", filters.to);
     const q = (filters.q ?? "").replace(/[,()%]/g, " ").trim();
-    if (q) {
-      const parts = [`customer_name.ilike.%${q}%`, `customer_phone.ilike.%${q}%`];
-      if (/^\d+$/.test(q)) parts.push(`id.eq.${q}`);
-      query = query.or(parts.join(","));
+    // A numeric search matches the monthly display number too
+    // (#01 restarting each month) as well as the internal id. Until
+    // supabase/monthly-order-number-schema.sql runs that column does
+    // not exist and the query errors — retry without it, fail-soft.
+    const runQuery = (includeMonthly: boolean) => {
+      let query = supabase
+        .from("orders")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(Math.min(Math.max(filters.limit ?? 200, 1), 500));
+      if (filters.status && filters.status !== "all") {
+        // One-tap flow filters: "accepted" matches every legacy
+        // in-progress status; anything unrecognised falls back to an
+        // exact match so the API stays tolerant of old callers.
+        const mapped = statusFilterStatuses(filters.status);
+        query = mapped
+          ? query.in("kitchen_status", mapped)
+          : query.eq("kitchen_status", filters.status);
+      }
+      if (filters.payment && filters.payment !== "all") {
+        query = query.eq("payment_status", filters.payment);
+      }
+      if (filters.from) query = query.gte("created_at", filters.from);
+      if (filters.to) query = query.lte("created_at", filters.to);
+      if (q) {
+        const parts = [`customer_name.ilike.%${q}%`, `customer_phone.ilike.%${q}%`];
+        if (/^\d+$/.test(q)) {
+          parts.push(`id.eq.${q}`);
+          if (includeMonthly) parts.push(`monthly_number.eq.${Number(q)}`);
+        }
+        query = query.or(parts.join(","));
+      }
+      return query;
+    };
+    let { data, error } = await runQuery(true);
+    if (error && /^\d+$/.test(q)) {
+      ({ data, error } = await runQuery(false));
     }
-    const { data, error } = await query;
     if (error) return [];
     const orders = ((data as Record<string, unknown>[]) ?? []).map(toPanelOrder);
     // Stage 3: attach each order's stored DoorDash quote (provider

@@ -32,10 +32,14 @@ import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
 import { formatDenverTime, isNextDaySchedule, kitchenScheduledLabel } from "@/lib/hours";
 import QrCode from "@/components/QrCode";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import type { Session } from "@supabase/supabase-js";
 
 interface KitchenOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   customer_name: string | null;
   customer_phone: string | null;
   items_json: {
@@ -436,7 +440,7 @@ export default function KitchenBoard({
                   className="k-taphead"
                   role="button"
                   tabIndex={0}
-                  aria-label={`Order #${o.id} — tap when the food is ready`}
+                  aria-label={`Order ${formatMonthlyOrderNumber(o)} — tap when the food is ready`}
                   onClick={() => completeOrder(o)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -446,7 +450,7 @@ export default function KitchenBoard({
                   }}
                 >
                   <h2>
-                    #{o.id}{" "}
+                    {formatMonthlyOrderNumber(o)}{" "}
                     <span
                       className={`k-badge ${
                         o.fulfillment === "delivery"
@@ -480,7 +484,7 @@ export default function KitchenBoard({
                     <div className="k-here-banner">
                       🚗 CUSTOMER IS HERE
                       {o.customer_here_at
-                        ? ` — since ${new Date(o.customer_here_at).toLocaleTimeString()}`
+                        ? ` — since ${new Date(o.customer_here_at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })}`
                         : ""}
                     </div>
                   )}
@@ -488,7 +492,7 @@ export default function KitchenBoard({
                     <div style={{ fontWeight: 700 }}>📝 NOTE: {o.note}</div>
                   )}
                   <div style={{ color: "#cbbfa8", fontSize: "0.95rem" }}>
-                    {new Date(o.created_at).toLocaleTimeString()} ·{" "}
+                    {new Date(o.created_at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })} ·{" "}
                     {isPaid(o) ? (
                       <span className="k-status-accepted">✔ Accepted</span>
                     ) : (
@@ -589,14 +593,14 @@ export default function KitchenBoard({
                   key={o.id}
                   style={{ padding: "0.35rem 0", borderBottom: "1px dashed #444" }}
                 >
-                  #{o.id} · {o.customer_name ?? ""} ·{" "}
+                  {formatMonthlyOrderNumber(o)} · {o.customer_name ?? ""} ·{" "}
                   {o.fulfillment === "delivery"
                     ? "🛵 Delivery"
                     : o.fulfillment === "curbside"
                       ? "🚗 Curbside"
                       : "🏃 Pickup"} ·{" "}
                   {formatCents(o.total_cents)} ·{" "}
-                  {new Date(o.created_at).toLocaleTimeString()}
+                  {new Date(o.created_at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })}
                 </div>
               ))}
             </div>

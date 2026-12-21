@@ -10,6 +10,7 @@ import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
 import { saveCart, type CartLine } from "@/lib/cartClient";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
 interface Profile {
   id: string;
@@ -21,6 +22,10 @@ interface Profile {
 
 interface OrderRow {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
+  display_number?: string;
   items_json: {
     id: string;
     name: string;
@@ -408,7 +413,13 @@ export default function AccountPanel() {
                       {h.reason === "redeem" && "🎁 Used at checkout"}
                       {h.reason === "refund" && "↩️ Refunded (order cancelled)"}
                       {h.reason === "reversal" && "↩️ Removed (order cancelled)"}
-                      {h.order_id ? ` · Order #${h.order_id}` : ""} ·{" "}
+                      {h.order_id
+                        ? ` · Order ${formatMonthlyOrderNumber(
+                            orders.find((o) => o.id === h.order_id) ?? {
+                              id: h.order_id,
+                            }
+                          )}`
+                        : ""} ·{" "}
                       {new Date(h.created_at).toLocaleDateString()}
                     </span>
                     <span>
@@ -430,7 +441,7 @@ export default function AccountPanel() {
             {orders.map((o) => (
               <div key={o.id} className="cart-line" style={{ alignItems: "flex-start" }}>
                 <span>
-                  <strong>#{o.id}</strong> · {new Date(o.created_at).toLocaleDateString()}{" "}
+                  <strong>{formatMonthlyOrderNumber(o)}</strong> · {new Date(o.created_at).toLocaleDateString()}{" "}
                   {new Date(o.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                   <br />
                   {(o.items_json ?? [])

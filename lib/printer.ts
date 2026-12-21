@@ -35,6 +35,10 @@ import { getPricingMenuById } from "./menuDb";
 import { formatDenverTime, isNextDaySchedule } from "./hours";
 import { encodeQr, qrModuleString } from "./qrcode";
 import { siteUrl } from "./stripe";
+import {
+  formatMonthlyOrderNumber,
+  monthlyOrderNumberValue,
+} from "./orderNumber";
 
 // ---- Types --------------------------------------------------------------------
 
@@ -101,6 +105,9 @@ export interface PrinterStore {
 /** The slice of an orders row a ticket needs (the stored shape). */
 export interface TicketOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   customer_name: string | null;
   customer_phone: string | null;
   fulfillment: string;
@@ -317,7 +324,9 @@ function orderTicketJob(
  * that the bridge should print now: after the pairing cutoff, not yet
  * printed, and not parked after repeated failures. Oldest first.
  */
-export function pendingOrderJobs<T extends { id: number; created_at?: string }>(
+export function pendingOrderJobs<
+  T extends { id: number; created_at?: string; scheduled_for?: string | null }
+>(
   state: BridgeState,
   orders: T[],
   nowMs: number = Date.now()
@@ -328,9 +337,24 @@ export function pendingOrderJobs<T extends { id: number; created_at?: string }>(
   // while the switch was OFF / bridge was down). Older skipped orders
   // stay skipped — no backlog flood. Exactly-once via printed_ids.
   const recentMs = 3 * 60 * 60 * 1000;
+  // Hard age guard (2026-12-17 flood): printed_ids is capped, so very
+  // old printed orders eventually fall out of it while still sitting
+  // above the original pairing cutoff — without this guard they look
+  // unprinted again and reprint by the hundred. An auto ticket is
+  // only useful near its order time, so auto-print stops 48 hours
+  // after creation; a future scheduled pickup is the one exception
+  // (paid early, bridge down, still needs its ticket). Anything older
+  // can still be reprinted by hand from the kitchen list.
+  const maxAutoAgeMs = 48 * 60 * 60 * 1000;
   return orders
     .filter((o) => o.id > state.cutoff_order_id ||
       (o.created_at ? nowMs - new Date(o.created_at).getTime() < recentMs : false))
+    .filter((o) => {
+      const createdMs = o.created_at ? new Date(o.created_at).getTime() : NaN;
+      if (Number.isFinite(createdMs) && nowMs - createdMs < maxAutoAgeMs) return true;
+      const scheduledMs = o.scheduled_for ? new Date(o.scheduled_for).getTime() : NaN;
+      return Number.isFinite(scheduledMs) && scheduledMs > nowMs;
+    })
     .filter((o) => !printed.has(o.id))
     .filter((o) => (state.attempts[String(o.id)] ?? 0) < MAX_PRINT_ATTEMPTS)
     .sort((a, b) => a.id - b.id);
@@ -397,6 +421,24 @@ export function cutoffAfterEnable(state: BridgeState, maxPaidOrderId: number): n
 }
 
 /**
+ * Trims printed_ids to its cap AND advances the cutoff past every id
+ * that falls out (mutates the draft state). Without the cutoff move,
+ * an evicted old order sits above the pairing cutoff looking
+ * unprinted and auto-prints again — the 2026-12-17 flood of ~100 old
+ * tickets once total orders passed the 300 cap. The 3-hour recency
+ * exception in pendingOrderJobs still rescues a just-paid order the
+ * cutoff passes, and manual reprint ignores the cutoff entirely.
+ */
+function trimPrintedIds(next: BridgeState): void {
+  if (next.printed_ids.length <= PRINTED_CAP) return;
+  const evicted = next.printed_ids.slice(0, next.printed_ids.length - PRINTED_CAP);
+  next.printed_ids = next.printed_ids.slice(-PRINTED_CAP);
+  for (const id of evicted) {
+    if (id > next.cutoff_order_id) next.cutoff_order_id = id;
+  }
+}
+
+/**
  * Applies one bridge ack to the state (pure — returns a new object).
  * A successful order ack is exactly-once: the id joins printed_ids and
  * the job can never be offered again. A failed ack counts an attempt;
@@ -444,9 +486,7 @@ export function applyAck(
       if (!next.printed_ids.includes(job.order_id)) {
         next.printed_ids.push(job.order_id);
       }
-      if (next.printed_ids.length > PRINTED_CAP) {
-        next.printed_ids = next.printed_ids.slice(-PRINTED_CAP);
-      }
+      trimPrintedIds(next);
       delete next.attempts[String(job.order_id)];
     }
     next.last_error = ok ? null : message;
@@ -457,9 +497,7 @@ export function applyAck(
     if (!next.printed_ids.includes(job.order_id)) {
       next.printed_ids.push(job.order_id);
     }
-    if (next.printed_ids.length > PRINTED_CAP) {
-      next.printed_ids = next.printed_ids.slice(-PRINTED_CAP);
-    }
+    trimPrintedIds(next);
     delete next.attempts[key];
     next.last_error = null;
   } else {
@@ -667,7 +705,8 @@ export function buildTicketText(
   const rule = "=".repeat(W);
   const dash = "-".repeat(W);
   // Flash Order style (Sami, 2026-12-16): name first, clean lines.
-  const custName = order.customer_name?.trim() || `Order #${order.id}`;
+  const custName =
+    order.customer_name?.trim() || `Order ${formatMonthlyOrderNumber(order)}`;
   for (let i = 0; i < 6; i++) lines.push("");
   lines.push(denverDateTime(order.created_at));
   lines.push(...wrap(custName));
@@ -735,9 +774,11 @@ export function buildTicketText(
       : order.fulfillment === "curbside"
         ? "Curbside"
         : "Pickup";
-  lines.push(...wrap(`${typeWord} #${order.id} from Online Order`));
+  lines.push(
+    ...wrap(`${typeWord} ${formatMonthlyOrderNumber(order)} from Online Order`)
+  );
   lines.push("");
-  lines.push(...wrap(`Ticket #: ${order.id}`));
+  lines.push(...wrap(`Ticket #: ${monthlyOrderNumberValue(order)}`));
   lines.push("From: Online");
   lines.push(...wrap(`Type: ${typeWord}`));
   lines.push("Store: Madinah Market");
@@ -1158,7 +1199,15 @@ export async function bridgeJobs(store: PrinterStore): Promise<PrintJob[]> {
     .select("*")
     .in("payment_status", ["paid", "test_paid"])
     .neq("kitchen_status", "cancelled")
-    .or(`id.gt.${state.cutoff_order_id},created_at.gte.${new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()}`);
+    // Age-bound in the query itself, mirroring pendingOrderJobs:
+    // created in the last 48 hours, or a future scheduled pickup.
+    // Without this, old orders that fell out of the capped
+    // printed_ids fill the oldest-first limit(100) and flood the
+    // printer (2026-12-17) while newer orders never get fetched.
+    .or(
+      `created_at.gte.${new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()},` +
+        `scheduled_for.gte.${new Date().toISOString()}`
+    );
   if (excludeIds.length > 0) {
     ordersQuery = ordersQuery.not("id", "in", `(${excludeIds.join(",")})`);
   }

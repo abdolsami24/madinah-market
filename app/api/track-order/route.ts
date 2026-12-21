@@ -5,6 +5,7 @@
 
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
 export const dynamic = "force-dynamic";
 
@@ -47,11 +48,22 @@ export async function POST(req: Request) {
   // admin-schema.sql); on a fallback tier it reads as null and the
   // track page simply shows no ⏰ line.
   const liveCols = `${curbsideCols}, delivery_tracking_url, driver_lat, driver_lng, driver_loc_at, scheduled_for`;
+  // Monthly display number (#01 restarting each month) rides the top
+  // tier; until monthly-order-number-schema.sql runs this select
+  // errors and the chain falls back, showing the internal id.
+  const monthlyCols = `${liveCols}, monthly_key, monthly_number`;
   let { data: order } = await supabase
     .from("orders")
-    .select(liveCols)
+    .select(monthlyCols)
     .eq("id", orderId)
     .maybeSingle();
+  if (!order) {
+    ({ data: order } = await supabase
+      .from("orders")
+      .select(liveCols)
+      .eq("id", orderId)
+      .maybeSingle());
+  }
   if (!order) {
     ({ data: order } = await supabase
       .from("orders")
@@ -93,6 +105,8 @@ export async function POST(req: Request) {
     driver_lng?: number | null;
     driver_loc_at?: string | null;
     scheduled_for?: string | null;
+    monthly_key?: string | null;
+    monthly_number?: number | null;
   }) | null;
 
   if (!full || last10(String(full.customer_phone ?? "")) !== last10(phone)) {
@@ -104,6 +118,14 @@ export async function POST(req: Request) {
     found: true,
     order: {
       id: full.id,
+      // Monthly display number; id above stays the internal key.
+      monthly_key: full.monthly_key ?? null,
+      monthly_number: full.monthly_number ?? null,
+      display_number: formatMonthlyOrderNumber({
+        id: full.id,
+        monthly_key: full.monthly_key ?? null,
+        monthly_number: full.monthly_number ?? null,
+      }),
       items: full.items_json,
       subtotal_cents: full.subtotal_cents,
       service_fee_cents: full.service_fee_cents ?? 0,

@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { getStripe, stripeTestMode } from "@/lib/stripe";
 import { getOrder, markOrderPaid } from "@/lib/orders";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { supabaseConfigured } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -33,8 +34,17 @@ export async function POST(req: Request) {
     if (Number(intent.metadata?.order_id ?? 0) !== orderId || intent.amount !== order.total_cents) {
       return NextResponse.json({ error: "Payment does not match this order" }, { status: 409 });
     }
-    const { alreadyPaid } = await markOrderPaid(orderId, "paid");
-    return NextResponse.json({ ok: true, order_id: orderId, already_paid: alreadyPaid });
+    const { order: paidOrder, alreadyPaid } = await markOrderPaid(orderId, "paid");
+    return NextResponse.json({
+      ok: true,
+      order_id: orderId,
+      already_paid: alreadyPaid,
+      // Monthly display number (#01 restarting each month);
+      // order_id above stays the internal key.
+      monthly_key: paidOrder.monthly_key ?? null,
+      monthly_number: paidOrder.monthly_number ?? null,
+      display_number: formatMonthlyOrderNumber(paidOrder),
+    });
   } catch (err) {
     console.error("[app/confirm] failed:", err);
     return NextResponse.json({ error: "Could not confirm payment. Your order is saved — please call us if it does not appear." }, { status: 502 });

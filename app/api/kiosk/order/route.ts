@@ -97,6 +97,7 @@ import { getPricingMenuById } from "@/lib/menuDb";
 import { sendOrderToFreshKds, type FreshKdsOrder } from "@/lib/freshkds";
 import { earnPointsForPaidOrder } from "@/lib/points";
 import { isKioskUnlocked } from "@/lib/kioskLock";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import {
   clearSquareOrder,
@@ -373,6 +374,11 @@ export async function POST(req: Request) {
       total_cents: totals.total_cents,
       pay_status: "awaiting",
       checkout_id: checkout.id,
+      // Monthly number is assigned when the card payment lands
+      // (pay-status returns it); display falls back until then.
+      monthly_key: null,
+      monthly_number: null,
+      display_number: formatMonthlyOrderNumber({ id: orderId }),
     });
   }
 
@@ -426,5 +432,10 @@ export async function POST(req: Request) {
     ok: true,
     order_id: orderId,
     total_cents: totals.total_cents,
+    // Pay-at-counter orders are test_paid, so they never get a
+    // monthly number; display falls back to the internal id.
+    monthly_key: null,
+    monthly_number: null,
+    display_number: formatMonthlyOrderNumber({ id: orderId }),
   });
 }

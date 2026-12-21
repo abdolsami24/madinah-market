@@ -865,6 +865,9 @@ export async function registerHouseDelivery(order: {
 
 export interface DriverOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   customer_name: string | null;
   customer_phone: string | null;
   fulfillment: string;

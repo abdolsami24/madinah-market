@@ -44,6 +44,10 @@ import { normalizePhone } from "./shipday";
 import { formatCents, MENU_BY_ID } from "./menu";
 import { getPricingMenuById } from "./menuDb";
 import { freshKdsMode } from "./fulfillment";
+import {
+  formatMonthlyOrderNumber,
+  monthlyOrderNumberValue,
+} from "./orderNumber";
 
 const DEFAULT_API_BASE = "https://integrations-api.ftservices.cloud";
 
@@ -61,6 +65,9 @@ export interface FreshKdsLine {
 /** The slice of an orders row this integration needs. */
 export interface FreshKdsOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   customer_name: string | null;
   customer_phone: string | null;
   fulfillment: string;
@@ -252,10 +259,12 @@ export function buildFreshKdsPayload(
     // Unique per location; our order ids are unique, and a re-send of
     // the same id returns 409 (handled as already-sent).
     id: String(order.id),
-    name: order.customer_name?.trim() || `Order #${order.id}`,
+    name: order.customer_name?.trim() || `Order ${formatMonthlyOrderNumber(order)}`,
     // Appended to the displayed order name by Fresh KDS — lets the
-    // kitchen match the screen card to our order number.
-    checkNumber: String(order.id),
+    // kitchen match the screen card to our order number. Monthly
+    // display number (#01 restarting each month); the payload id
+    // above stays the unique internal id.
+    checkNumber: monthlyOrderNumberValue(order),
     time: denverOffsetIso(order.created_at || new Date().toISOString()),
     // "Pickup" | "Curbside" | "Delivery" (lib/fulfillment) — curbside
     // orders ride to the screens as Curbside, with no delivery data.

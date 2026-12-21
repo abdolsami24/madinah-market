@@ -40,6 +40,7 @@ import { optionsSignature, type SelectedOption } from "@/lib/menuOptions";
 import { computeServiceFeeCents, type ServiceFeeConfig } from "@/lib/feePricing";
 import { taxFor } from "@/lib/pricing";
 import { KIOSK_ATTRACT_AD } from "@/lib/kioskAttractAd";
+import { monthlyOrderNumberValue } from "@/lib/orderNumber";
 
 interface CartLine {
   key: string;
@@ -115,6 +116,10 @@ export default function Kiosk({
   const [placeError, setPlaceError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<{
     id: number;
+    /** Monthly display number — card-paid orders only; pay-at-counter
+     *  orders fall back to the internal id. */
+    monthly_key?: string | null;
+    monthly_number?: number | null;
     total: number;
     /** True when the order was paid by card on the Terminal (the
      *  confirmation then says Paid, not pay-at-the-counter). */
@@ -325,12 +330,20 @@ export default function Kiosk({
         );
         const d = (await res.json().catch(() => null)) as {
           pay_status?: string;
+          monthly_key?: string | null;
+          monthly_number?: number | null;
         } | null;
         if (!alive || !d) return;
         if (d.pay_status === "paid") {
           clearInterval(tick);
           clearInterval(poll);
-          setConfirmed({ id: paying.id, total: paying.total, paid: true });
+          setConfirmed({
+            id: paying.id,
+            monthly_key: d.monthly_key ?? null,
+            monthly_number: d.monthly_number ?? null,
+            total: paying.total,
+            paid: true,
+          });
           setPaying(null);
           setScreen("done");
         } else if (d.pay_status === "cancelled") {
@@ -481,6 +494,8 @@ export default function Kiosk({
         error?: string;
         pay_status?: string;
         pay_failed?: boolean;
+        monthly_key?: string | null;
+        monthly_number?: number | null;
       } | null;
       if (data?.pay_failed) {
         // Square could not even start the payment (Terminal
@@ -515,7 +530,12 @@ export default function Kiosk({
         setScreen("paying");
         return;
       }
-      setConfirmed({ id: data.order_id, total: data.total_cents ?? total });
+      setConfirmed({
+        id: data.order_id,
+        monthly_key: data.monthly_key ?? null,
+        monthly_number: data.monthly_number ?? null,
+        total: data.total_cents ?? total,
+      });
       setScreen("done");
     } catch (err) {
       setPlaceError(
@@ -1015,7 +1035,7 @@ export default function Kiosk({
             ✓
           </span>
           <p className="kiosk-done-label">Your order number</p>
-          <p className="kiosk-done-number">{confirmed.id}</p>
+          <p className="kiosk-done-number">{monthlyOrderNumberValue(confirmed)}</p>
           {confirmed.paid ? (
             <p className="kiosk-done-text">
               Paid — thank you!
@@ -1048,7 +1068,7 @@ export default function Kiosk({
           <span className="kiosk-done-check" aria-hidden="true">
             💳
           </span>
-          <p className="kiosk-done-label">Order #{paying.id}</p>
+          <p className="kiosk-done-label">Your order</p>
           <p className="kiosk-pay-total">{formatCents(paying.total)}</p>
           <p className="kiosk-done-text">
             Please tap or insert your card

@@ -20,6 +20,7 @@ import { getSettings, getUnavailableIds } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
 export const dynamic = "force-dynamic";
 
@@ -167,6 +168,10 @@ export async function POST(req: Request) {
 
   const summary = {
     order_id: orderId, total_cents: totals.total_cents,
+    // Monthly display number is assigned at payment (see
+    // /api/app/confirm); until then display falls back to order_id.
+    monthly_key: null, monthly_number: null,
+    display_number: formatMonthlyOrderNumber({ id: orderId }),
     subtotal_cents: totals.subtotal_cents, tax_cents: totals.tax_cents,
     delivery_cents: customer_delivery_cents, tip_cents: totals.tip_cents,
     discount_cents: totals.discount_cents, points_redeemed,

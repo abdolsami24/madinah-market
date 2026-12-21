@@ -30,12 +30,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
 import { kitchenScheduledLabel } from "@/lib/hours";
+import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import QrCode from "@/components/QrCode";
 import KitchenOptionsMenu from "@/components/KitchenOptionsMenu";
 import type { Session } from "@supabase/supabase-js";
 
 interface KitchenOrder {
   id: number;
+  /** Monthly display number — absent until the monthly schema runs. */
+  monthly_key?: string | null;
+  monthly_number?: number | null;
   customer_name: string | null;
   customer_phone: string | null;
   items_json: {
@@ -390,7 +394,10 @@ export default function KitchenList({
         setListMsg({ ok: false, text: err });
         return;
       }
-      setListMsg({ ok: true, text: `Order #${order.id} moved to Completed ✓` });
+      setListMsg({
+        ok: true,
+        text: `Order ${formatMonthlyOrderNumber(order)} moved to Completed ✓`,
+      });
       setOrders((prev) =>
         prev.map((o) => (o.id === order.id ? { ...o, kitchen_status: "cleared" } : o))
       );
@@ -513,7 +520,7 @@ export default function KitchenList({
           ) : (
             <div className="kl-detail">
               <h2 className="kl-detail-title">
-                #{detail.id}{" "}
+                {formatMonthlyOrderNumber(detail)}{" "}
                 <span
                   className={`k-badge ${
                     detail.fulfillment === "delivery"
@@ -549,7 +556,7 @@ export default function KitchenList({
                   <span className="kl-pill unpaid">⏳ Awaiting payment</span>
                 )}
                 <span className="kl-detail-time">
-                  {new Date(detail.created_at).toLocaleString()}
+                  {new Date(detail.created_at).toLocaleString("en-US", { timeZone: "America/Denver" })}
                 </span>
               </div>
               {detail.scheduled_for && (
@@ -575,7 +582,7 @@ export default function KitchenList({
                 {detail.fulfillment === "curbside" && detail.customer_here_at && (
                   <div className="k-here-banner">
                     🚗 CUSTOMER IS HERE — since{" "}
-                    {new Date(detail.customer_here_at).toLocaleTimeString()}
+                    {new Date(detail.customer_here_at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })}
                   </div>
                 )}
                 {detail.note?.trim() && (
@@ -768,7 +775,7 @@ export default function KitchenList({
                 }`}
                 role="button"
                 tabIndex={0}
-                aria-label={`Order #${o.id} — view details`}
+                aria-label={`Order ${formatMonthlyOrderNumber(o)} — view details`}
                 onClick={() => {
                   setReprintNote(null);
                   setDetailId(o.id);
@@ -783,7 +790,7 @@ export default function KitchenList({
               >
                 <div className="kl-row-main">
                   <div className="kl-row-top">
-                    <span className="kl-id">#{o.id}</span>
+                    <span className="kl-id">{formatMonthlyOrderNumber(o)}</span>
                     <span className="kl-name">{o.customer_name ?? "—"}</span>
                     {isNew(o.id) && <span className="kl-pill new">NEW</span>}
                   </div>
@@ -819,7 +826,7 @@ export default function KitchenList({
                     <div className="k-here-banner">
                       🚗 CUSTOMER IS HERE
                       {o.customer_here_at
-                        ? ` — since ${new Date(o.customer_here_at).toLocaleTimeString()}`
+                        ? ` — since ${new Date(o.customer_here_at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })}`
                         : ""}
                     </div>
                   )}
@@ -836,7 +843,7 @@ export default function KitchenList({
                   <span className="kl-total">{formatCents(o.total_cents)}</span>
                   {o.kitchen_status === "completed" || o.kitchen_status === "cleared" ? (
                     <span className="kl-row-time">
-                      {new Date(o.created_at).toLocaleTimeString()}
+                      {new Date(o.created_at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })}
                     </span>
                   ) : (
                     <span className={`kl-timer${late ? " late" : ""}`}>
@@ -848,7 +855,7 @@ export default function KitchenList({
                       type="button"
                       className="kl-row-clear"
                       disabled={rowClearBusyId === o.id}
-                      aria-label={`Clear order #${o.id} from this screen`}
+                      aria-label={`Clear order ${formatMonthlyOrderNumber(o)} from this screen`}
                       onClick={(e) => {
                         e.stopPropagation();
                         armOrClearRow(o);
