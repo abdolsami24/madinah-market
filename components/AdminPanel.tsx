@@ -207,7 +207,40 @@ interface OverviewData {
   };
 }
 
+interface MonthlyTaxDay {
+  date: string;
+  orders: number;
+  food_sales_cents: number;
+  discount_cents: number;
+  taxable_cents: number;
+  tax_cents: number;
+  delivery_fee_cents: number;
+  service_fee_cents: number;
+  tip_cents: number;
+  total_cents: number;
+}
+
+interface MonthlyTaxReport {
+  month: string;
+  orders: number;
+  food_sales_cents: number;
+  discount_cents: number;
+  taxable_cents: number;
+  tax_cents: number;
+  delivery_fee_cents: number;
+  service_fee_cents: number;
+  tip_cents: number;
+  total_cents: number;
+  avg_order_cents: number;
+  pickup_orders: number;
+  pickup_revenue_cents: number;
+  delivery_orders: number;
+  delivery_revenue_cents: number;
+  days: MonthlyTaxDay[];
+}
+
 interface ReportsData {
+  monthly?: MonthlyTaxReport[];
   days: { date: string; orders: number; revenue_cents: number }[];
   top_dishes: { name: string; qty: number; revenue_cents: number }[];
   totals: { orders: number; revenue_cents: number };
@@ -375,6 +408,7 @@ export default function AdminPanel() {
   // Panel section data (loaded lazily per section).
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [reports, setReports] = useState<ReportsData | null>(null);
+  const [taxMonth, setTaxMonth] = useState("");
   const [staffData, setStaffData] = useState<StaffData | null>(null);
   const [auditData, setAuditData] = useState<AuditData | null>(null);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
@@ -3000,10 +3034,161 @@ export default function AdminPanel() {
     );
   }
 
+  function monthLabel(month: string): string {
+    const [y, m] = month.split("-").map(Number);
+    if (!y || !m) return month;
+    return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  }
+
+  function downloadTaxCsv(r: MonthlyTaxReport) {
+    const dollars = (c: number) => (c / 100).toFixed(2);
+    const esc = (v: string | number) => {
+      const s = String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines: (string | number)[][] = [
+      ["Madinah Market — Monthly tax report", monthLabel(r.month)],
+      ["Scope", "Website/app/kiosk paid orders only (not Clover/DoorDash/Grubhub/Uber Eats)"],
+      [],
+      ["Summary", "Amount"],
+      ["Orders", r.orders],
+      ["Food sales", dollars(r.food_sales_cents)],
+      ["Discounts", dollars(-r.discount_cents)],
+      ["Taxable sales", dollars(r.taxable_cents)],
+      ["Tax collected (8%)", dollars(r.tax_cents)],
+      ["Delivery fees collected", dollars(r.delivery_fee_cents)],
+      ["Service fees", dollars(r.service_fee_cents)],
+      ["Tips", dollars(r.tip_cents)],
+      ["Total collected", dollars(r.total_cents)],
+      ["Average order", dollars(r.avg_order_cents)],
+      ["Pickup/curbside orders", r.pickup_orders],
+      ["Pickup/curbside revenue", dollars(r.pickup_revenue_cents)],
+      ["Delivery orders", r.delivery_orders],
+      ["Delivery revenue", dollars(r.delivery_revenue_cents)],
+      [],
+      ["Daily breakdown"],
+      ["Date", "Orders", "Food sales", "Discounts", "Taxable sales", "Tax collected", "Delivery fees", "Service fees", "Tips", "Total collected"],
+      ...r.days.map((d) => [
+        d.date,
+        d.orders,
+        dollars(d.food_sales_cents),
+        dollars(-d.discount_cents),
+        dollars(d.taxable_cents),
+        dollars(d.tax_cents),
+        dollars(d.delivery_fee_cents),
+        dollars(d.service_fee_cents),
+        dollars(d.tip_cents),
+        dollars(d.total_cents),
+      ]),
+    ];
+    const csv = lines.map((row) => row.map(esc).join(",")).join("\n");
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" })
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `madinah-tax-report-${r.month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function renderMonthlyTax() {
+    const monthly = reports?.monthly ?? [];
+    const selected =
+      monthly.find((m) => m.month === taxMonth) ?? monthly[0] ?? null;
+    const row = (label: string, value: string, strong = false) => (
+      <tr key={label} className={strong ? "ops-total-row" : undefined}>
+        <td>{label}</td>
+        <td className="num">{value}</td>
+      </tr>
+    );
+    return (
+      <section className="ops-card">
+        <div className="ops-tax-head">
+          <h3>Monthly tax report</h3>
+          {monthly.length > 0 && selected && (
+            <div className="ops-filters">
+              <select
+                aria-label="Tax report month"
+                value={selected.month}
+                onChange={(e) => setTaxMonth(e.target.value)}
+              >
+                {monthly.map((m) => (
+                  <option key={m.month} value={m.month}>
+                    {monthLabel(m.month)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="ops-btn primary"
+                onClick={() => downloadTaxCsv(selected)}
+              >
+                Download CSV
+              </button>
+            </div>
+          )}
+        </div>
+        {!selected ? (
+          <p className="ops-muted">No paid orders yet.</p>
+        ) : (
+          <>
+            <div className="ops-tax-big">
+              <span className="ops-stat-label">
+                Tax collected — {monthLabel(selected.month)}
+              </span>
+              <span className="ops-tax-value">
+                {formatCents(selected.tax_cents)}
+              </span>
+              <span className="ops-stat-sub">
+                8% on taxable sales of {formatCents(selected.taxable_cents)}
+              </span>
+            </div>
+            <div className="ops-table-wrap">
+              <table className="ops-table">
+                <tbody>
+                  {row("Orders", String(selected.orders))}
+                  {row("Food sales", formatCents(selected.food_sales_cents))}
+                  {row("Discounts", `−${formatCents(selected.discount_cents)}`)}
+                  {row("Taxable sales", formatCents(selected.taxable_cents))}
+                  {row("Tax collected (8%)", formatCents(selected.tax_cents))}
+                  {row("Delivery fees collected", formatCents(selected.delivery_fee_cents))}
+                  {selected.service_fee_cents > 0 &&
+                    row("Service fees", formatCents(selected.service_fee_cents))}
+                  {row("Tips", formatCents(selected.tip_cents))}
+                  {row("Total collected", formatCents(selected.total_cents), true)}
+                  {row("Average order", formatCents(selected.avg_order_cents))}
+                  {row(
+                    `Pickup/curbside — ${selected.pickup_orders} orders`,
+                    formatCents(selected.pickup_revenue_cents)
+                  )}
+                  {row(
+                    `Delivery — ${selected.delivery_orders} orders`,
+                    formatCents(selected.delivery_revenue_cents)
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+        <p className="ops-muted">
+          Paid website/app/kiosk orders only — test and unpaid orders excluded.
+          This does not include Clover counter sales or DoorDash/Grubhub/Uber
+          Eats. For tax filing, combine all channels.
+        </p>
+      </section>
+    );
+  }
+
   function renderReports() {
     if (!reports) return <p className="ops-muted">Loading reports…</p>;
     return (
       <>
+        {renderMonthlyTax()}
         <section className="ops-card">
           <h3>Last 30 days</h3>
           <p className="ops-muted">Cancelled orders are excluded. Revenue counts paid orders only.</p>

@@ -3067,3 +3067,26 @@ a.footer-line:hover { color: var(--terra); }
 
 /* Android nav bar cover fix (Sami 2026-12-16) */
 .sheet-bar { margin-bottom: max(3.6rem, calc(0.7rem + env(safe-area-inset-bottom, 0px))) !important; }
+
+/* Monthly tax report (Admin → Reports) */
+.ops-tax-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.ops-tax-big {
+  display: grid;
+  gap: 0.1rem;
+  background: var(--sunken);
+  border-radius: 14px;
+  padding: 0.9rem 1.1rem;
+}
+.ops-tax-value {
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}

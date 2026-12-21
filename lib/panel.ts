@@ -316,26 +316,211 @@ export async function listPanelOrders(filters: OrderFilters): Promise<PanelOrder
   }
 }
 
-// ---- Reports (last 30 Denver days) -------------------------------------------
+// ---- Reports (monthly tax report + last 30 Denver days) ----------------------
+
+/** One Denver day inside a monthly tax report. All money in cents. */
+export interface MonthlyTaxDay {
+  date: string; // YYYY-MM-DD (Denver)
+  orders: number;
+  food_sales_cents: number;
+  discount_cents: number;
+  taxable_cents: number;
+  tax_cents: number;
+  delivery_fee_cents: number;
+  service_fee_cents: number;
+  tip_cents: number;
+  total_cents: number;
+}
+
+/**
+ * One month of the tax report. Paid orders only (payment_status
+ * 'paid' — never test_paid/unpaid), cancelled excluded. Tax is the
+ * 8% collected on the discounted food subtotal (lib/pricing).
+ * delivery_fee_cents is what the customer actually paid for delivery
+ * (pure fee + markup, $0 when free delivery applied).
+ */
+export interface MonthlyTaxReport {
+  month: string; // YYYY-MM (Denver)
+  orders: number;
+  food_sales_cents: number;
+  discount_cents: number;
+  taxable_cents: number;
+  tax_cents: number;
+  delivery_fee_cents: number;
+  service_fee_cents: number;
+  tip_cents: number;
+  total_cents: number;
+  avg_order_cents: number;
+  pickup_orders: number;
+  pickup_revenue_cents: number;
+  delivery_orders: number;
+  delivery_revenue_cents: number;
+  days: MonthlyTaxDay[];
+}
 
 export interface ReportsData {
+  /** Newest month first; only months with paid orders. */
+  monthly: MonthlyTaxReport[];
   days: { date: string; orders: number; revenue_cents: number }[];
   top_dishes: { name: string; qty: number; revenue_cents: number }[];
   totals: { orders: number; revenue_cents: number };
 }
 
+type TaxOrderRow = {
+  created_at: string;
+  monthly_key?: string | null;
+  subtotal_cents: number;
+  discount_cents: number;
+  tax_cents: number;
+  delivery_fee_cents: number;
+  delivery_markup_cents?: number;
+  service_fee_cents?: number;
+  free_delivery?: boolean;
+  tip_cents: number;
+  total_cents: number;
+  fulfillment: string;
+};
+
+function emptyTaxDay(date: string): MonthlyTaxDay {
+  return {
+    date,
+    orders: 0,
+    food_sales_cents: 0,
+    discount_cents: 0,
+    taxable_cents: 0,
+    tax_cents: 0,
+    delivery_fee_cents: 0,
+    service_fee_cents: 0,
+    tip_cents: 0,
+    total_cents: 0,
+  };
+}
+
+function addTaxOrder(
+  acc: Omit<MonthlyTaxDay, "date">,
+  o: TaxOrderRow
+): void {
+  const discount = o.discount_cents || 0;
+  acc.orders += 1;
+  acc.food_sales_cents += o.subtotal_cents || 0;
+  acc.discount_cents += discount;
+  acc.taxable_cents += Math.max(0, (o.subtotal_cents || 0) - discount);
+  acc.tax_cents += o.tax_cents || 0;
+  acc.delivery_fee_cents += o.free_delivery
+    ? 0
+    : (o.delivery_fee_cents || 0) + (o.delivery_markup_cents || 0);
+  acc.service_fee_cents += o.service_fee_cents || 0;
+  acc.tip_cents += o.tip_cents || 0;
+  acc.total_cents += o.total_cents || 0;
+}
+
+/** All paid, non-cancelled orders, oldest first, for the tax report. */
+async function listPaidOrdersForTax(): Promise<TaxOrderRow[]> {
+  const supabase = getServiceClient();
+  // Optional columns (monthly_key, delivery markup, service fee, free
+  // delivery) arrive with later migrations — try the full select,
+  // then fall back to the base columns so the report still works on
+  // a not-yet-migrated database.
+  const selects = [
+    "created_at, monthly_key, subtotal_cents, discount_cents, tax_cents, delivery_fee_cents, delivery_markup_cents, service_fee_cents, free_delivery, tip_cents, total_cents, fulfillment",
+    "created_at, subtotal_cents, discount_cents, tax_cents, delivery_fee_cents, tip_cents, total_cents, fulfillment",
+  ];
+  for (const cols of selects) {
+    const { data, error } = await supabase
+      .from("orders")
+      .select(cols)
+      .eq("payment_status", "paid")
+      .neq("kitchen_status", "cancelled")
+      .order("created_at", { ascending: true })
+      .limit(20000);
+    if (!error) return (data as unknown as TaxOrderRow[]) ?? [];
+  }
+  return [];
+}
+
+function buildMonthlyTaxReports(rows: TaxOrderRow[]): MonthlyTaxReport[] {
+  const byMonth = new Map<
+    string,
+    { report: MonthlyTaxReport; dayMap: Map<string, MonthlyTaxDay> }
+  >();
+  for (const o of rows) {
+    const day = denverDay(o.created_at);
+    const month =
+      o.monthly_key && /^\d{4}-\d{2}$/.test(o.monthly_key)
+        ? o.monthly_key
+        : day.slice(0, 7);
+    let entry = byMonth.get(month);
+    if (!entry) {
+      entry = {
+        report: {
+          month,
+          orders: 0,
+          food_sales_cents: 0,
+          discount_cents: 0,
+          taxable_cents: 0,
+          tax_cents: 0,
+          delivery_fee_cents: 0,
+          service_fee_cents: 0,
+          tip_cents: 0,
+          total_cents: 0,
+          avg_order_cents: 0,
+          pickup_orders: 0,
+          pickup_revenue_cents: 0,
+          delivery_orders: 0,
+          delivery_revenue_cents: 0,
+          days: [],
+        },
+        dayMap: new Map(),
+      };
+      byMonth.set(month, entry);
+    }
+    addTaxOrder(entry.report, o);
+    // Curbside counts as pickup; only 'delivery' is delivery.
+    if (o.fulfillment === "delivery") {
+      entry.report.delivery_orders += 1;
+      entry.report.delivery_revenue_cents += o.total_cents || 0;
+    } else {
+      entry.report.pickup_orders += 1;
+      entry.report.pickup_revenue_cents += o.total_cents || 0;
+    }
+    let d = entry.dayMap.get(day);
+    if (!d) {
+      d = emptyTaxDay(day);
+      entry.dayMap.set(day, d);
+    }
+    addTaxOrder(d, o);
+  }
+  return [...byMonth.values()]
+    .map(({ report, dayMap }) => ({
+      ...report,
+      avg_order_cents: report.orders
+        ? Math.round(report.total_cents / report.orders)
+        : 0,
+      days: [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    }))
+    .sort((a, b) => b.month.localeCompare(a.month));
+}
+
 export async function getReports(): Promise<ReportsData> {
-  const empty: ReportsData = { days: [], top_dishes: [], totals: { orders: 0, revenue_cents: 0 } };
+  const empty: ReportsData = {
+    monthly: [],
+    days: [],
+    top_dishes: [],
+    totals: { orders: 0, revenue_cents: 0 },
+  };
   try {
     const supabase = getServiceClient();
     const since = new Date(Date.now() - 31 * 24 * 3600 * 1000).toISOString();
-    const { data, error } = await supabase
-      .from("orders")
-      .select("*")
-      .gte("created_at", since)
-      .order("created_at", { ascending: false })
-      .limit(5000);
-    if (error) return empty;
+    const [{ data, error }, taxRows] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("*")
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(5000),
+      listPaidOrdersForTax().catch(() => [] as TaxOrderRow[]),
+    ]);
+    if (error) return { ...empty, monthly: buildMonthlyTaxReports(taxRows) };
     const orders = ((data as Record<string, unknown>[]) ?? [])
       .map(toPanelOrder)
       .filter((o) => o.kitchen_status !== "cancelled");
@@ -365,6 +550,7 @@ export async function getReports(): Promise<ReportsData> {
       }
     }
     return {
+      monthly: buildMonthlyTaxReports(taxRows),
       days: dayKeys.map((date) => ({ date, ...(byDay.get(date) ?? { orders: 0, revenue_cents: 0 }) })),
       top_dishes: [...dishMap.entries()]
         .map(([name, v]) => ({ name, qty: v.qty, revenue_cents: v.revenue_cents }))
