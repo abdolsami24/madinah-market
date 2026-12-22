@@ -43,10 +43,12 @@ export default async function HomePage() {
     byId["sultani-kabob"] ??
     POPULAR_NOW.map((id) => byId[id]).find(Boolean) ??
     menu.items.find((m) => m.image);
-  const heroPhotoSrc = heroDish
-    ? (photos[HERO_PHOTO_ID] ?? photos[heroDish.id] ?? heroDish.image)
-    : undefined;
-  const heroVideoSrc = photos[HERO_VIDEO_ID];
+  // Sami chose the Madinah Market banner as the hero (2026-12-22).
+  // A custom hero photo uploaded in Admin still wins; the old hero
+  // video no longer plays over it.
+  const heroPhotoSrc = photos[HERO_PHOTO_ID] ?? "/hero-madinah.jpg";
+  const heroVideoSrc = undefined;
+  void photos[HERO_VIDEO_ID];
 
   function dishCard(m: MenuItem) {
     return (
@@ -120,9 +122,10 @@ export default async function HomePage() {
                 <img
                   className="hero-photo"
                   src={heroPhotoSrc}
-                  alt={heroDish.name}
+                  alt="Madinah Market — 100% Halal, order online for pickup and delivery at denverhalal.com"
                 />
               )}
+              {photos[HERO_PHOTO_ID] && (
               <div className="hero-price-card">
                 <span>
                   {heroDish.number ? `${heroDish.number} ` : ""}
@@ -130,6 +133,7 @@ export default async function HomePage() {
                 </span>
                 <strong>{formatCents(heroDish.price_cents)}</strong>
               </div>
+              )}
             </div>
           )}
         </div>

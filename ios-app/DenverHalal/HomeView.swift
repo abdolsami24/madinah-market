@@ -31,15 +31,15 @@ struct HomeView: View {
     }
 
     private var hero: some View {
-        AsyncImage(url: URL(string: "https://zvtcwukmzncmzivpyxqj.supabase.co/storage/v1/object/public/dish-photos/sultani-kabob-1795062396174.jpg")) { phase in
+        AsyncImage(url: URL(string: "https://www.denverhalal.com/hero-madinah.jpg")) { phase in
             if let image = phase.image {
-                image.resizable().scaledToFill()
+                image.resizable().scaledToFit()
             } else {
                 Theme.card
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 320)
+        .aspectRatio(16 / 9, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
