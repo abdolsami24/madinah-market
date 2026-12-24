@@ -694,6 +694,31 @@ function denverDateTime(iso: string): string {
 }
 
 /**
+ * Shortens an option/extra name so it fits ONE ticket line
+ * ("  + " + name <= W). Ticket-only wording; e.g.
+ * "Meal Deal - Pita Bread + Coca-Cola (Regular), 16.9 fl. oz"
+ * becomes "Meal Deal Pita+Coke".
+ */
+function shortenOption(name: string): string {
+  const max = W - 4;
+  let s = name
+    .replace(/[—–]/g, "-")
+    .replace(/\(regular\)/gi, "")
+    .replace(/,?\s*16\.9\s*fl\.?\s*oz/gi, "")
+    .replace(/coca-cola/gi, "Coke")
+    .replace(/french fries/gi, "Fries")
+    .replace(/pita bread/gi, "Pita")
+    .replace(/\s*×\s*/g, "x")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^meal deal\s*-\s*/i, "Meal Deal ")
+    .replace(/\s*\+\s*/g, "+");
+  if (s.length > max) s = s.replace(/^meal deal\s+/i, "");
+  if (s.length > max) s = s.slice(0, max).trimEnd();
+  return s;
+}
+
+/**
  * The plain-text kitchen ticket for one order — the same content as
  * the /kitchen page's printed ticket (same merged delivery-fee rule:
  * DoorDash fee + markup as ONE line, FREE under the promotion), laid
@@ -753,18 +778,24 @@ export function buildTicketText(
   // order TOTAL only — no itemized prices, no subtotal/tax/fee/tip
   // breakdown on the kitchen ticket. Customers still see full detail
   // on the website and in their order email.
-  for (const line of order.items_json ?? []) {
+  // Sami (2026-12-24): separate main items with a line; every extra
+  // on its own ONE line so nothing hides (CAN SODA was missed when
+  // options wrapped together). Long option names are shortened for
+  // the ticket only — stored names/prices are untouched.
+  const items = order.items_json ?? [];
+  items.forEach((line, index) => {
+    if (index > 0) lines.push(dash);
     const num = line.id ? numbers?.[line.id] : undefined;
     const name =
       num && !line.name.startsWith("#") ? `${num} ${line.name}` : line.name;
     lines.push(...wrap(`${line.qty} x ${name}`));
     for (const opt of line.options ?? []) {
-      lines.push(...wrap(`+ ${opt.name}`, 2, 4));
+      lines.push(`  + ${shortenOption(opt.name)}`);
     }
     if (line.instructions?.trim()) {
       lines.push(...wrap(`NOTE: ${line.instructions.trim()}`, 2, 4));
     }
-  }
+  });
   lines.push(dash);
   // Flash Order footer (Sami's photo, 2026-12-16): "For Here #108
   // from Flash Order", blank line, then Ticket/From/Type/Store/Name,
