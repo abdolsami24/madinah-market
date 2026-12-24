@@ -3113,7 +3113,7 @@ a.footer-line:hover { color: var(--terra); }
   text-transform: uppercase;
   letter-spacing: 0.8px;
 }
-.ops-chart-svg { display: block; width: 100%; height: auto; }
+.ops-chart-svg { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; }
 .ops-chart-grid { stroke: var(--hairline); stroke-width: 1; }
 .ops-chart-axis { font-size: 9px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .ops-chart-area { fill: rgba(36, 86, 214, 0.12); stroke: none; }

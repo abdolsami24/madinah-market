@@ -3131,26 +3131,62 @@ export default function AdminPanel() {
       const d = byDate.get(date);
       return { day: i + 1, date, orders: d?.orders ?? 0, total_cents: d?.total_cents ?? 0 };
     });
-    const maxDaily = Math.max(1, ...daily.map((d) => d.total_cents));
-    const bestDay = daily.reduce((a, b) => (b.total_cents > a.total_cents ? b : a), daily[0]);
+    // Current month: stop the line at today (Denver) — future days are
+    // not zero sales, and a flat zero tail makes the chart unreadable.
+    const denverToday = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Denver",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const lastDay =
+      selected.month === denverToday.slice(0, 7)
+        ? Math.min(daysInMonth, Number(denverToday.slice(8, 10)))
+        : selected.month > denverToday.slice(0, 7)
+          ? 1
+          : daysInMonth;
+    const chartDaily = daily.slice(0, lastDay);
+    const maxDaily = Math.max(1, ...chartDaily.map((d) => d.total_cents));
+    const bestDay = chartDaily.reduce((a, b) => (b.total_cents > a.total_cents ? b : a), chartDaily[0]);
+    // Y axis: round ceiling with headroom so the best-day peak is
+    // never clipped at the top of the chart.
+    const niceCeil = (v: number) => {
+      const mag = Math.pow(10, Math.floor(Math.log10(v)));
+      for (const step of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
+        if (step * mag >= v) return step * mag;
+      }
+      return 10 * mag;
+    };
+    const yMax = niceCeil(maxDaily * 1.15);
     const W = 340;
-    const H = 150;
+    const H = 160;
     const padL = 44;
     const padR = 8;
-    const padT = 14;
+    const padT = 16;
     const padB = 22;
-    const x = (i: number) => padL + (i / Math.max(1, daysInMonth - 1)) * (W - padL - padR);
-    const y = (cents: number) => padT + (1 - cents / maxDaily) * (H - padT - padB);
-    const points = daily.map((d, i) => `${x(i).toFixed(1)},${y(d.total_cents).toFixed(1)}`).join(" ");
-    const area = `${padL},${H - padB} ${points} ${x(daysInMonth - 1).toFixed(1)},${H - padB}`;
+    const x = (i: number) => padL + (i / Math.max(1, lastDay - 1)) * (W - padL - padR);
+    const y = (cents: number) => padT + (1 - cents / yMax) * (H - padT - padB);
+    const points = chartDaily.map((d, i) => `${x(i).toFixed(1)},${y(d.total_cents).toFixed(1)}`).join(" ");
+    const area = `${padL},${H - padB} ${points} ${x(lastDay - 1).toFixed(1)},${H - padB}`;
+    const fmtDate = (iso: string) => {
+      const [yy, mm, dd] = iso.split("-");
+      return `${mm}/${dd}/${yy.slice(2)}`;
+    };
+    let xLabels = [...new Set([1, 5, 10, 15, 20, 25, lastDay].filter((d) => d <= lastDay))];
+    if (xLabels.length > 2 && lastDay - xLabels[xLabels.length - 2] < 4) {
+      xLabels = [...xLabels.slice(0, -2), lastDay];
+    }
     // Day of week, Sunday first (Square-style), selected month.
-    const dowNames = ["S", "M", "T", "W", "T", "F", "S"];
+    const dowNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const dowFull = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    const dow = dowNames.map((name, i) => ({ name, full: dowFull[i], orders: 0, total_cents: 0 }));
-    for (const d of daily) {
+    const dow = dowNames.map((name, i) => ({ name, full: dowFull[i], orders: 0, total_cents: 0, days: 0 }));
+    // Month totals per weekday, over elapsed days only (Denver dates
+    // from the report; weekday of a calendar date has no TZ offset).
+    for (const d of chartDaily) {
       const wd = new Date(`${d.date}T00:00:00Z`).getUTCDay();
       dow[wd].orders += d.orders;
       dow[wd].total_cents += d.total_cents;
+      dow[wd].days += 1;
     }
     const maxDow = Math.max(1, ...dow.map((d) => d.total_cents));
     // ---- Weekly series: Sun–Sat weeks across all months, last 12 ----
@@ -3297,34 +3333,40 @@ export default function AdminPanel() {
                 role="img"
                 aria-label={`Daily sales line chart for ${monthLabel(selected.month)}, best day ${bestDay.day} at ${formatCents(bestDay.total_cents)}`}
               >
-                {[0, 0.5, 1].map((f) => (
+                {[0, 0.25, 0.5, 0.75, 1].map((f) => (
                   <g key={f}>
-                    <line x1={padL} x2={W - padR} y1={y(maxDaily * f)} y2={y(maxDaily * f)} className="ops-chart-grid" />
-                    <text x={padL - 5} y={y(maxDaily * f) + 3} textAnchor="end" className="ops-chart-axis">
-                      {compact(maxDaily * f)}
+                    <line x1={padL} x2={W - padR} y1={y(yMax * f)} y2={y(yMax * f)} className="ops-chart-grid" />
+                    <text x={padL - 5} y={y(yMax * f) + 3} textAnchor="end" className="ops-chart-axis">
+                      {compact(yMax * f)}
                     </text>
                   </g>
                 ))}
                 <polygon points={area} className="ops-chart-area" />
                 <polyline points={points} className="ops-chart-line" />
-                {daily.map((d, i) => (
-                  <circle key={d.date} cx={x(i)} cy={y(d.total_cents)} r={d.day === bestDay.day ? 3.5 : 1.6} className="ops-chart-dot">
-                    <title>{`${d.date}: ${formatCents(d.total_cents)}, ${d.orders} orders`}</title>
+                {chartDaily.map((d, i) => (
+                  <circle key={d.date} cx={x(i)} cy={y(d.total_cents)} r={d.day === bestDay.day ? 3.5 : 2} className="ops-chart-dot">
+                    <title>{`${fmtDate(d.date)}: ${formatCents(d.total_cents)}, ${d.orders} orders`}</title>
                   </circle>
                 ))}
-                {[1, Math.ceil(daysInMonth / 2), daysInMonth].map((day) => (
-                  <text key={day} x={x(day - 1)} y={H - 6} textAnchor="middle" className="ops-chart-axis">
-                    {day}
+                {xLabels.map((day) => (
+                  <text
+                    key={day}
+                    x={x(day - 1)}
+                    y={H - 6}
+                    textAnchor={day === 1 ? "start" : day === lastDay ? "end" : "middle"}
+                    className="ops-chart-axis"
+                  >
+                    {fmtDate(`${selected.month}-${String(day).padStart(2, "0")}`)}
                   </text>
                 ))}
               </svg>
             </div>
             <div>
-              <p className="ops-chart-title">Day of week — {monthLabel(selected.month)}</p>
+              <p className="ops-chart-title">Day of week — total for {monthLabel(selected.month)}</p>
               {barChart(
                 dow.map((d) => ({
                   label: d.name,
-                  title: `${d.full}: ${formatCents(d.total_cents)}, ${d.orders} orders`,
+                  title: `${d.full}: ${formatCents(d.total_cents)} total, ${d.orders} orders, avg ${formatCents(d.days ? Math.round(d.total_cents / d.days) : 0)} per day (${d.days} days)`,
                   total_cents: d.total_cents,
                 })),
                 maxDow,
