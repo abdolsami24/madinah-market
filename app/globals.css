@@ -3113,9 +3113,9 @@ a.footer-line:hover { color: var(--terra); }
   text-transform: uppercase;
   letter-spacing: 0.8px;
 }
-.ops-chart-svg { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; }
+.ops-chart-svg { display: block; width: 100%; max-width: 600px; height: auto; margin: 0 auto; }
 .ops-chart-grid { stroke: var(--hairline); stroke-width: 1; }
-.ops-chart-axis { font-size: 9px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.ops-chart-axis { font-size: 8.5px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .ops-chart-area { fill: rgba(36, 86, 214, 0.12); stroke: none; }
 .ops-chart-line {
   fill: none;
@@ -3125,6 +3125,18 @@ a.footer-line:hover { color: var(--terra); }
   stroke-linecap: round;
 }
 .ops-chart-dot { fill: #2456d6; }
+.ops-chart-dot.selected { fill: #fff; stroke: #2456d6; stroke-width: 2.5; }
+.ops-chart-hit { fill: transparent; cursor: pointer; }
+.ops-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.8rem;
+  margin: 0 0 0.35rem;
+}
+.ops-chart-readout-date { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.ops-chart-readout-value { font-size: 1.05rem; font-weight: 700; color: #2456d6; font-variant-numeric: tabular-nums; }
+.ops-chart-readout-hint { font-size: 0.78rem; color: var(--muted); }
 .ops-chart-bars {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -3152,6 +3164,58 @@ a.footer-line:hover { color: var(--terra); }
   min-height: 3px;
 }
 .ops-chart-bar-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.ops-chart-bar.selected { background: #173a8f; outline: 2px solid #2456d6; outline-offset: 1px; }
+/* Daily bars: one blue bar per day, MM/DD/YY date under each bar */
+.ops-chart-daily-bars {
+  display: grid;
+  gap: 2px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.ops-chart-daily-col {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: center;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.ops-chart-daily-value {
+  min-height: 0.95rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ops-chart-daily-track {
+  width: 100%;
+  max-width: 22px;
+  height: 130px;
+  display: flex;
+  align-items: flex-end;
+}
+.ops-chart-daily-label {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  height: 3.4rem;
+  overflow: hidden;
+}
+@media (max-width: 560px) {
+  .ops-chart-daily-track { height: 104px; }
+  /* Phone: show every 2nd date label so dates never overlap;
+     every bar is still tappable for its exact date readout. */
+  .ops-chart-daily-col:nth-child(even) .ops-chart-daily-label { visibility: hidden; }
+  .ops-chart-daily-col:last-child .ops-chart-daily-label { visibility: visible; }
+}
 .ops-chart-sources { display: grid; gap: 0.45rem; }
 .ops-chart-source-row {
   display: grid;

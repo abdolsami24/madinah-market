@@ -414,6 +414,7 @@ export default function AdminPanel() {
   const [reports, setReports] = useState<ReportsData | null>(null);
   const [taxMonth, setTaxMonth] = useState("");
   const [chartView, setChartView] = useState<"daily" | "weekly" | "monthly">("daily");
+  const [chartDay, setChartDay] = useState<string | null>(null);
   const [staffData, setStaffData] = useState<StaffData | null>(null);
   const [auditData, setAuditData] = useState<AuditData | null>(null);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
@@ -3148,34 +3149,14 @@ export default function AdminPanel() {
     const chartDaily = daily.slice(0, lastDay);
     const maxDaily = Math.max(1, ...chartDaily.map((d) => d.total_cents));
     const bestDay = chartDaily.reduce((a, b) => (b.total_cents > a.total_cents ? b : a), chartDaily[0]);
-    // Y axis: round ceiling with headroom so the best-day peak is
-    // never clipped at the top of the chart.
-    const niceCeil = (v: number) => {
-      const mag = Math.pow(10, Math.floor(Math.log10(v)));
-      for (const step of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
-        if (step * mag >= v) return step * mag;
-      }
-      return 10 * mag;
-    };
-    const yMax = niceCeil(maxDaily * 1.15);
-    const W = 340;
-    const H = 160;
-    const padL = 44;
-    const padR = 8;
-    const padT = 16;
-    const padB = 22;
-    const x = (i: number) => padL + (i / Math.max(1, lastDay - 1)) * (W - padL - padR);
-    const y = (cents: number) => padT + (1 - cents / yMax) * (H - padT - padB);
-    const points = chartDaily.map((d, i) => `${x(i).toFixed(1)},${y(d.total_cents).toFixed(1)}`).join(" ");
-    const area = `${padL},${H - padB} ${points} ${x(lastDay - 1).toFixed(1)},${H - padB}`;
     const fmtDate = (iso: string) => {
       const [yy, mm, dd] = iso.split("-");
       return `${mm}/${dd}/${yy.slice(2)}`;
     };
-    let xLabels = [...new Set([1, 5, 10, 15, 20, 25, lastDay].filter((d) => d <= lastDay))];
-    if (xLabels.length > 2 && lastDay - xLabels[xLabels.length - 2] < 4) {
-      xLabels = [...xLabels.slice(0, -2), lastDay];
-    }
+    // Selected day readout above the chart: tap/hover a bar to
+    // change it; default is the latest day (today in current month).
+    const selectedDay =
+      chartDaily.find((d) => d.date === chartDay) ?? chartDaily[chartDaily.length - 1];
     // Day of week, Sunday first (Square-style), selected month.
     const dowNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const dowFull = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -3327,39 +3308,42 @@ export default function AdminPanel() {
           <>
             <div>
               <p className="ops-chart-title">Daily sales — {monthLabel(selected.month)}</p>
-              <svg
-                className="ops-chart-svg"
-                viewBox={`0 0 ${W} ${H}`}
+              <div className="ops-chart-readout" aria-live="polite">
+                <span className="ops-chart-readout-date">{fmtDate(selectedDay.date)}</span>
+                <span className="ops-chart-readout-value">
+                  {formatCents(selectedDay.total_cents)} · {selectedDay.orders} orders
+                </span>
+                <span className="ops-chart-readout-hint">Tap a bar for its date</span>
+              </div>
+              <div
+                className="ops-chart-daily-bars"
+                style={{ gridTemplateColumns: `repeat(${chartDaily.length}, minmax(0, 1fr))` }}
                 role="img"
-                aria-label={`Daily sales line chart for ${monthLabel(selected.month)}, best day ${bestDay.day} at ${formatCents(bestDay.total_cents)}`}
+                aria-label={`Daily sales bar chart for ${monthLabel(selected.month)}, best day ${fmtDate(bestDay.date)} at ${formatCents(bestDay.total_cents)}`}
               >
-                {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-                  <g key={f}>
-                    <line x1={padL} x2={W - padR} y1={y(yMax * f)} y2={y(yMax * f)} className="ops-chart-grid" />
-                    <text x={padL - 5} y={y(yMax * f) + 3} textAnchor="end" className="ops-chart-axis">
-                      {compact(yMax * f)}
-                    </text>
-                  </g>
-                ))}
-                <polygon points={area} className="ops-chart-area" />
-                <polyline points={points} className="ops-chart-line" />
-                {chartDaily.map((d, i) => (
-                  <circle key={d.date} cx={x(i)} cy={y(d.total_cents)} r={d.day === bestDay.day ? 3.5 : 2} className="ops-chart-dot">
-                    <title>{`${fmtDate(d.date)}: ${formatCents(d.total_cents)}, ${d.orders} orders`}</title>
-                  </circle>
-                ))}
-                {xLabels.map((day) => (
-                  <text
-                    key={day}
-                    x={x(day - 1)}
-                    y={H - 6}
-                    textAnchor={day === 1 ? "start" : day === lastDay ? "end" : "middle"}
-                    className="ops-chart-axis"
+                {chartDaily.map((d) => (
+                  <button
+                    key={d.date}
+                    type="button"
+                    className="ops-chart-daily-col"
+                    title={`${fmtDate(d.date)}: ${formatCents(d.total_cents)}, ${d.orders} orders`}
+                    aria-label={`${fmtDate(d.date)}: ${formatCents(d.total_cents)}, ${d.orders} orders`}
+                    onClick={() => setChartDay(d.date)}
+                    onMouseEnter={() => setChartDay(d.date)}
                   >
-                    {fmtDate(`${selected.month}-${String(day).padStart(2, "0")}`)}
-                  </text>
+                    <span className="ops-chart-daily-value">
+                      {d.date === selectedDay.date || d.day === bestDay.day ? compact(d.total_cents) : ""}
+                    </span>
+                    <span className="ops-chart-daily-track">
+                      <span
+                        className={d.date === selectedDay.date ? "ops-chart-bar selected" : "ops-chart-bar"}
+                        style={{ height: `${Math.max(2, (d.total_cents / maxDaily) * 100)}%` }}
+                      />
+                    </span>
+                    <span className="ops-chart-daily-label">{fmtDate(d.date)}</span>
+                  </button>
                 ))}
-              </svg>
+              </div>
             </div>
             <div>
               <p className="ops-chart-title">Day of week — total for {monthLabel(selected.month)}</p>
