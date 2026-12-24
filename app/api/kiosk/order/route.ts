@@ -248,6 +248,15 @@ export async function POST(req: Request) {
       .insert(full)
       .select("*")
       .single();
+    if (error && /source/i.test(error.message)) {
+      // supabase/order-source-schema.sql not run yet — save without it.
+      console.warn("[kiosk] source column missing — inserting without it.");
+      ({ data: order, error } = await supabase
+        .from("orders")
+        .insert(dropKeys(full, ["source"]))
+        .select("*")
+        .single());
+    }
     if (error && /sms_consent/i.test(error.message)) {
       // supabase/sms-consent-schema.sql not run yet — save without it.
       console.warn("[kiosk] sms_consent column missing — inserting without it.");
@@ -310,6 +319,7 @@ export async function POST(req: Request) {
     free_delivery: false,
     car_description: null,
     sms_consent: false,
+    source: "kiosk",
   };
 
   // ---- Square card path (only when fully configured) ----------------

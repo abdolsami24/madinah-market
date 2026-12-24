@@ -143,8 +143,11 @@ export async function POST(req: Request) {
     delivery_address: fulfillment === "delivery" ? delivery_address : null,
     scheduled_for, payment_status: "unpaid", kitchen_status: "new",
   };
+  // source "ios": this route is only called by the native iOS app,
+  // so existing app versions are tracked with no app update. The
+  // base-row fallback below drops it until the source migration runs.
   let { data: order, error } = await supabase.from("orders").insert({
-    ...baseRow, delivery_quote_id: delivery_quote_row_id, delivery_markup_cents,
+    ...baseRow, source: "ios", delivery_quote_id: delivery_quote_row_id, delivery_markup_cents,
     delivery_provider, service_fee_cents: totals.service_fee_cents, free_delivery,
     car_description: null, note: note || null, sms_consent,
   }).select("id").single();

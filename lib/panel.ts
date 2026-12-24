@@ -12,6 +12,7 @@ import { getDbMenu } from "./menuDb";
 import { getDishPhotos, getUnavailableIds } from "./admin";
 import type { OptionGroup } from "./menuOptions";
 import type { OrderLine } from "./pricing";
+import { ORDER_SOURCES, orderSourceLabel } from "./orderSource";
 
 export const PAID_STATUSES = ["paid", "test_paid"];
 export const KITCHEN_STATUSES = [
@@ -28,6 +29,8 @@ export interface PanelOrder {
   /** Monthly display number — absent until the monthly schema runs. */
   monthly_key?: string | null;
   monthly_number?: number | null;
+  /** Order source — absent/null on orders before tracking existed. */
+  source?: string | null;
   user_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
@@ -355,6 +358,9 @@ export interface MonthlyTaxReport {
   pickup_revenue_cents: number;
   delivery_orders: number;
   delivery_revenue_cents: number;
+  /** Count + money by order source (paid orders, same scope as the
+   *  rest of this report). Old orders with no source = "unknown". */
+  by_source: { source: string; label: string; orders: number; revenue_cents: number }[];
   days: MonthlyTaxDay[];
 }
 
@@ -379,6 +385,7 @@ type TaxOrderRow = {
   tip_cents: number;
   total_cents: number;
   fulfillment: string;
+  source?: string | null;
 };
 
 function emptyTaxDay(date: string): MonthlyTaxDay {
@@ -422,6 +429,7 @@ async function listPaidOrdersForTax(): Promise<TaxOrderRow[]> {
   // then fall back to the base columns so the report still works on
   // a not-yet-migrated database.
   const selects = [
+    "created_at, monthly_key, source, subtotal_cents, discount_cents, tax_cents, delivery_fee_cents, delivery_markup_cents, service_fee_cents, free_delivery, tip_cents, total_cents, fulfillment",
     "created_at, monthly_key, subtotal_cents, discount_cents, tax_cents, delivery_fee_cents, delivery_markup_cents, service_fee_cents, free_delivery, tip_cents, total_cents, fulfillment",
     "created_at, subtotal_cents, discount_cents, tax_cents, delivery_fee_cents, tip_cents, total_cents, fulfillment",
   ];
@@ -468,6 +476,12 @@ function buildMonthlyTaxReports(rows: TaxOrderRow[]): MonthlyTaxReport[] {
           pickup_revenue_cents: 0,
           delivery_orders: 0,
           delivery_revenue_cents: 0,
+          by_source: [...ORDER_SOURCES, "unknown"].map((source) => ({
+            source,
+            label: orderSourceLabel(source === "unknown" ? null : source),
+            orders: 0,
+            revenue_cents: 0,
+          })),
           days: [],
         },
         dayMap: new Map(),
@@ -475,6 +489,15 @@ function buildMonthlyTaxReports(rows: TaxOrderRow[]): MonthlyTaxReport[] {
       byMonth.set(month, entry);
     }
     addTaxOrder(entry.report, o);
+    const srcKey =
+      o.source && (ORDER_SOURCES as string[]).includes(o.source)
+        ? o.source
+        : "unknown";
+    const srcRow = entry.report.by_source.find((r) => r.source === srcKey);
+    if (srcRow) {
+      srcRow.orders += 1;
+      srcRow.revenue_cents += o.total_cents || 0;
+    }
     // Curbside counts as pickup; only 'delivery' is delivery.
     if (o.fulfillment === "delivery") {
       entry.report.delivery_orders += 1;

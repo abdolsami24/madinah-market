@@ -18,6 +18,7 @@ import { minutesToInputValue, type HoursConfig } from "@/lib/hours";
 import { deliveryStatusLabel } from "@/lib/deliveryStatus";
 import { adminStatusLabel } from "@/lib/kitchenStatus";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
+import { orderSourceLabel } from "@/lib/orderSource";
 import QrCode from "@/components/QrCode";
 
 // Reserved dish_photos ids for the homepage hero (mirror lib/admin.ts —
@@ -135,6 +136,8 @@ interface PanelOrder {
   /** Monthly display number — absent until the monthly schema runs. */
   monthly_key?: string | null;
   monthly_number?: number | null;
+  /** Order source — absent/null on orders before tracking existed. */
+  source?: string | null;
   user_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
@@ -236,6 +239,7 @@ interface MonthlyTaxReport {
   pickup_revenue_cents: number;
   delivery_orders: number;
   delivery_revenue_cents: number;
+  by_source?: { source: string; label: string; orders: number; revenue_cents: number }[];
   days: MonthlyTaxDay[];
 }
 
@@ -1048,7 +1052,7 @@ export default function AdminPanel() {
                     {formatCents(o.total_cents)}
                   </span>
                   <span>
-                    {o.payment_status} · {adminStatusLabel(o)}
+                    {o.payment_status} · {adminStatusLabel(o)} · {orderSourceLabel(o.source)}
                   </span>
                 </button>
               ))}
@@ -1066,6 +1070,7 @@ export default function AdminPanel() {
                   Order {formatMonthlyOrderNumber(selectedOrder)}
                   <span className="ops-chip">{adminStatusLabel(selectedOrder)}</span>
                   <span className="ops-chip">{selectedOrder.payment_status}</span>
+                  <span className="ops-chip">{orderSourceLabel(selectedOrder.source)}</span>
                 </h2>
                 <div className="ops-detail-grid">
                   <span>Placed</span>
@@ -1080,6 +1085,8 @@ export default function AdminPanel() {
                       ? "Agreed — texts allowed"
                       : "Not agreed — no texts sent"}
                   </strong>
+                  <span>Source</span>
+                  <strong>{orderSourceLabel(selectedOrder.source)}</strong>
                   <span>Fulfillment</span>
                   <strong>
                     {selectedOrder.fulfillment === "curbside"
@@ -3069,6 +3076,12 @@ export default function AdminPanel() {
       ["Pickup/curbside revenue", dollars(r.pickup_revenue_cents)],
       ["Delivery orders", r.delivery_orders],
       ["Delivery revenue", dollars(r.delivery_revenue_cents)],
+      ...(r.by_source ?? [])
+        .filter((s) => s.orders > 0)
+        .flatMap((s) => [
+          [`From ${s.label} orders`, s.orders],
+          [`From ${s.label} revenue`, dollars(s.revenue_cents)],
+        ]),
       [],
       ["Daily breakdown"],
       ["Date", "Orders", "Food sales", "Discounts", "Taxable sales", "Tax collected", "Delivery fees", "Service fees", "Tips", "Total collected"],
@@ -3170,6 +3183,14 @@ export default function AdminPanel() {
                     `Delivery — ${selected.delivery_orders} orders`,
                     formatCents(selected.delivery_revenue_cents)
                   )}
+                  {(selected.by_source ?? [])
+                    .filter((s) => s.orders > 0)
+                    .map((s) =>
+                      row(
+                        `From ${s.label} — ${s.orders} orders`,
+                        formatCents(s.revenue_cents)
+                      )
+                    )}
                 </tbody>
               </table>
             </div>

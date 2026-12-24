@@ -38,6 +38,7 @@ import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
 import type Stripe from "stripe";
+import { websiteOrderSource } from "@/lib/orderSource";
 
 export const dynamic = "force-dynamic";
 
@@ -300,6 +301,9 @@ export async function POST(req: Request) {
     service_fee_cents
   );
 
+  // Order source: Android shell app (DenverHalalApp user-agent) vs
+  // plain website. iOS/kiosk have their own routes and set theirs.
+  const source = websiteOrderSource(req.headers.get("user-agent"));
   const supabase = getServiceClient();
   const baseRow = {
     user_id: customerUser?.id ?? null,
@@ -323,6 +327,7 @@ export async function POST(req: Request) {
     .from("orders")
     .insert({
       ...baseRow,
+      source,
       delivery_quote_id: delivery_quote_row_id,
       delivery_markup_cents,
       // The provider fixed by the verified quote (House update) —
@@ -343,6 +348,26 @@ export async function POST(req: Request) {
     })
     .select("id")
     .single();
+  if (error && /source/i.test(error.message)) {
+    // supabase/order-source-schema.sql not run yet — save the order
+    // without the source column (everything else is unchanged).
+    console.warn("[checkout] source column missing — inserting without it.");
+    ({ data: order, error } = await supabase
+      .from("orders")
+      .insert({
+        ...baseRow,
+        delivery_quote_id: delivery_quote_row_id,
+        delivery_markup_cents,
+        delivery_provider,
+        service_fee_cents: totals.service_fee_cents,
+        free_delivery,
+        car_description: fulfillment === "curbside" ? car_description : null,
+        note: note || null,
+        sms_consent,
+      })
+      .select("id")
+      .single());
+  }
   if (error && /sms_consent/i.test(error.message)) {
     // supabase/sms-consent-schema.sql not run yet — save the order
     // without the consent column (everything else is unchanged).
@@ -351,6 +376,7 @@ export async function POST(req: Request) {
       .from("orders")
       .insert({
         ...baseRow,
+      source,
         delivery_quote_id: delivery_quote_row_id,
         delivery_markup_cents,
         delivery_provider,
@@ -370,6 +396,7 @@ export async function POST(req: Request) {
       .from("orders")
       .insert({
         ...baseRow,
+      source,
         delivery_quote_id: delivery_quote_row_id,
         delivery_markup_cents,
         delivery_provider,
@@ -389,6 +416,7 @@ export async function POST(req: Request) {
       .from("orders")
       .insert({
         ...baseRow,
+      source,
         delivery_quote_id: delivery_quote_row_id,
         delivery_markup_cents,
         delivery_provider,
@@ -403,7 +431,7 @@ export async function POST(req: Request) {
     console.warn("[checkout] Stage 3 columns missing — inserting without them.");
     ({ data: order, error } = await supabase
       .from("orders")
-      .insert(baseRow)
+      .insert({ ...baseRow, source })
       .select("id")
       .single());
   }

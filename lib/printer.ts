@@ -35,6 +35,7 @@ import { getPricingMenuById } from "./menuDb";
 import { formatDenverTime, isNextDaySchedule } from "./hours";
 import { encodeQr, qrModuleString } from "./qrcode";
 import { siteUrl } from "./stripe";
+import { orderSourceLabel } from "./orderSource";
 import {
   formatMonthlyOrderNumber,
   monthlyOrderNumberValue,
@@ -108,6 +109,8 @@ export interface TicketOrder {
   /** Monthly display number — absent until the monthly schema runs. */
   monthly_key?: string | null;
   monthly_number?: number | null;
+  /** Order source — absent/null on orders before tracking existed. */
+  source?: string | null;
   customer_name: string | null;
   customer_phone: string | null;
   fulfillment: string;
@@ -765,9 +768,10 @@ export function buildTicketText(
   lines.push(dash);
   // Flash Order footer (Sami's photo, 2026-12-16): "For Here #108
   // from Flash Order", blank line, then Ticket/From/Type/Store/Name,
-  // Paid between a thin rule and a thick one. Website orders have no
-  // recorded source channel, so From says Online — never a guessed
-  // device. Type mirrors the fulfillment the kitchen must act on.
+  // Paid between a thin rule and a thick one. From shows the recorded
+  // order source (iOS app / Android app / Website / Kiosk); orders
+  // from before source tracking say Online — never a guessed device.
+  // Type mirrors the fulfillment the kitchen must act on.
   const typeWord =
     order.fulfillment === "delivery"
       ? "Delivery"
@@ -779,7 +783,7 @@ export function buildTicketText(
   );
   lines.push("");
   lines.push(...wrap(`Ticket #: ${monthlyOrderNumberValue(order)}`));
-  lines.push("From: Online");
+  lines.push(`From: ${order.source ? orderSourceLabel(order.source) : "Online"}`);
   lines.push(...wrap(`Type: ${typeWord}`));
   lines.push("Store: Madinah Market");
   lines.push(...wrap(`Name: ${custName}`));
