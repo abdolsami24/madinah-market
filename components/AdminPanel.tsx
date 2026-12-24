@@ -413,6 +413,7 @@ export default function AdminPanel() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [reports, setReports] = useState<ReportsData | null>(null);
   const [taxMonth, setTaxMonth] = useState("");
+  const [chartView, setChartView] = useState<"daily" | "weekly" | "monthly">("daily");
   const [staffData, setStaffData] = useState<StaffData | null>(null);
   const [auditData, setAuditData] = useState<AuditData | null>(null);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
@@ -3109,6 +3110,286 @@ export default function AdminPanel() {
     URL.revokeObjectURL(url);
   }
 
+  // Sales charts (Admin → Reports) — Daily / Weekly / Monthly views
+  // over the same paid-orders data as the tax report, Denver days.
+  // Plain SVG/CSS, no chart library.
+  function renderSalesCharts() {
+    const monthly = reports?.monthly ?? [];
+    const selected =
+      monthly.find((m) => m.month === taxMonth) ?? monthly[0] ?? null;
+    if (!selected) return null;
+    const compact = (cents: number) =>
+      cents >= 100000
+        ? `$${(cents / 100000).toFixed(cents >= 1000000 ? 0 : 1)}K`
+        : `$${Math.round(cents / 100)}`;
+    // ---- Daily series: every day of the selected month ----
+    const [year, monthNum] = selected.month.split("-").map(Number);
+    const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+    const byDate = new Map(selected.days.map((d) => [d.date, d]));
+    const daily = Array.from({ length: daysInMonth }, (_, i) => {
+      const date = `${selected.month}-${String(i + 1).padStart(2, "0")}`;
+      const d = byDate.get(date);
+      return { day: i + 1, date, orders: d?.orders ?? 0, total_cents: d?.total_cents ?? 0 };
+    });
+    const maxDaily = Math.max(1, ...daily.map((d) => d.total_cents));
+    const bestDay = daily.reduce((a, b) => (b.total_cents > a.total_cents ? b : a), daily[0]);
+    const W = 340;
+    const H = 150;
+    const padL = 44;
+    const padR = 8;
+    const padT = 14;
+    const padB = 22;
+    const x = (i: number) => padL + (i / Math.max(1, daysInMonth - 1)) * (W - padL - padR);
+    const y = (cents: number) => padT + (1 - cents / maxDaily) * (H - padT - padB);
+    const points = daily.map((d, i) => `${x(i).toFixed(1)},${y(d.total_cents).toFixed(1)}`).join(" ");
+    const area = `${padL},${H - padB} ${points} ${x(daysInMonth - 1).toFixed(1)},${H - padB}`;
+    // Day of week, Sunday first (Square-style), selected month.
+    const dowNames = ["S", "M", "T", "W", "T", "F", "S"];
+    const dowFull = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const dow = dowNames.map((name, i) => ({ name, full: dowFull[i], orders: 0, total_cents: 0 }));
+    for (const d of daily) {
+      const wd = new Date(`${d.date}T00:00:00Z`).getUTCDay();
+      dow[wd].orders += d.orders;
+      dow[wd].total_cents += d.total_cents;
+    }
+    const maxDow = Math.max(1, ...dow.map((d) => d.total_cents));
+    // ---- Weekly series: Sun–Sat weeks across all months, last 12 ----
+    const weekMap = new Map<string, { start: string; orders: number; total_cents: number }>();
+    for (const m of monthly) {
+      for (const d of m.days) {
+        const dt = new Date(`${d.date}T00:00:00Z`);
+        dt.setUTCDate(dt.getUTCDate() - dt.getUTCDay());
+        const start = dt.toISOString().slice(0, 10);
+        const cur = weekMap.get(start) ?? { start, orders: 0, total_cents: 0 };
+        cur.orders += d.orders;
+        cur.total_cents += d.total_cents;
+        weekMap.set(start, cur);
+      }
+    }
+    const weekly = [...weekMap.values()]
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .slice(-12)
+      .map((w) => {
+        const [, wm, wd] = w.start.split("-").map(Number);
+        return { ...w, label: `${wm}/${wd}` };
+      });
+    const maxWeekly = Math.max(1, ...weekly.map((w) => w.total_cents));
+    const weeklyTotal = weekly.reduce((s, w) => s + w.total_cents, 0);
+    const weeklyOrders = weekly.reduce((s, w) => s + w.orders, 0);
+    const bestWeek = weekly.reduce(
+      (a, b) => (b.total_cents > a.total_cents ? b : a),
+      weekly[0] ?? { start: "", label: "—", orders: 0, total_cents: 0 }
+    );
+    // ---- Monthly series: every month with paid orders, oldest first ----
+    const monthlySeries = [...monthly].reverse();
+    const maxMonthly = Math.max(1, ...monthlySeries.map((m) => m.total_cents));
+    const allTotal = monthlySeries.reduce((s, m) => s + m.total_cents, 0);
+    const allOrders = monthlySeries.reduce((s, m) => s + m.orders, 0);
+    const bestMonth = monthlySeries.reduce(
+      (a, b) => (b.total_cents > a.total_cents ? b : a),
+      monthlySeries[0]
+    );
+    const sources = (selected.by_source ?? []).filter((s) => s.orders > 0);
+    const maxSource = Math.max(1, ...sources.map((s) => s.revenue_cents));
+    const summary =
+      chartView === "daily"
+        ? [
+            { label: "Gross sales", value: formatCents(selected.total_cents), sub: `${selected.orders} orders` },
+            { label: "Average order", value: formatCents(selected.avg_order_cents), sub: "paid orders only" },
+            {
+              label: "Best day",
+              value: formatCents(bestDay.total_cents),
+              sub: `${monthLabel(selected.month).split(" ")[0]} ${bestDay.day} · ${bestDay.orders} orders`,
+            },
+          ]
+        : chartView === "weekly"
+          ? [
+              { label: "Gross sales", value: formatCents(weeklyTotal), sub: `${weeklyOrders} orders · ${weekly.length} weeks` },
+              {
+                label: "Average / week",
+                value: formatCents(weekly.length ? Math.round(weeklyTotal / weekly.length) : 0),
+                sub: "Sun–Sat weeks",
+              },
+              { label: "Best week", value: formatCents(bestWeek.total_cents), sub: `week of ${bestWeek.label} · ${bestWeek.orders} orders` },
+            ]
+          : [
+              { label: "Gross sales", value: formatCents(allTotal), sub: `${allOrders} orders · ${monthlySeries.length} months` },
+              {
+                label: "Average / month",
+                value: formatCents(monthlySeries.length ? Math.round(allTotal / monthlySeries.length) : 0),
+                sub: "paid orders only",
+              },
+              { label: "Best month", value: formatCents(bestMonth.total_cents), sub: `${monthLabel(bestMonth.month)} · ${bestMonth.orders} orders` },
+            ];
+    const barChart = (
+      items: { label: string; title: string; total_cents: number }[],
+      max: number,
+      aria: string
+    ) => (
+      <div
+        className="ops-chart-bars"
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}
+        role="img"
+        aria-label={aria}
+      >
+        {items.map((d, i) => (
+          <div key={i} className="ops-chart-bar-col" title={d.title}>
+            <span className="ops-chart-bar-value">{compact(d.total_cents)}</span>
+            <div className="ops-chart-bar-track">
+              <div
+                className="ops-chart-bar"
+                style={{ height: `${Math.max(2, (d.total_cents / max) * 100)}%` }}
+              />
+            </div>
+            <span className="ops-chart-bar-label">{d.label}</span>
+          </div>
+        ))}
+      </div>
+    );
+    return (
+      <section className="ops-card">
+        <div className="ops-tax-head">
+          <h3>Sales charts</h3>
+          <div className="ops-filters">
+            <select
+              aria-label="Sales chart month"
+              value={selected.month}
+              onChange={(e) => setTaxMonth(e.target.value)}
+            >
+              {monthly.map((m) => (
+                <option key={m.month} value={m.month}>
+                  {monthLabel(m.month)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="ops-chart-tabs" role="tablist" aria-label="Chart view">
+          {(["daily", "weekly", "monthly"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={chartView === v}
+              className={chartView === v ? "ops-chart-tab active" : "ops-chart-tab"}
+              onClick={() => setChartView(v)}
+            >
+              {v === "daily" ? "Daily" : v === "weekly" ? "Weekly" : "Monthly"}
+            </button>
+          ))}
+        </div>
+        <div className="ops-chart-summary">
+          {summary.map((s) => (
+            <div key={s.label}>
+              <span className="ops-stat-label">{s.label}</span>
+              <span className="ops-chart-big">{s.value}</span>
+              <span className="ops-stat-sub">{s.sub}</span>
+            </div>
+          ))}
+        </div>
+        {chartView === "daily" && (
+          <>
+            <div>
+              <p className="ops-chart-title">Daily sales — {monthLabel(selected.month)}</p>
+              <svg
+                className="ops-chart-svg"
+                viewBox={`0 0 ${W} ${H}`}
+                role="img"
+                aria-label={`Daily sales line chart for ${monthLabel(selected.month)}, best day ${bestDay.day} at ${formatCents(bestDay.total_cents)}`}
+              >
+                {[0, 0.5, 1].map((f) => (
+                  <g key={f}>
+                    <line x1={padL} x2={W - padR} y1={y(maxDaily * f)} y2={y(maxDaily * f)} className="ops-chart-grid" />
+                    <text x={padL - 5} y={y(maxDaily * f) + 3} textAnchor="end" className="ops-chart-axis">
+                      {compact(maxDaily * f)}
+                    </text>
+                  </g>
+                ))}
+                <polygon points={area} className="ops-chart-area" />
+                <polyline points={points} className="ops-chart-line" />
+                {daily.map((d, i) => (
+                  <circle key={d.date} cx={x(i)} cy={y(d.total_cents)} r={d.day === bestDay.day ? 3.5 : 1.6} className="ops-chart-dot">
+                    <title>{`${d.date}: ${formatCents(d.total_cents)}, ${d.orders} orders`}</title>
+                  </circle>
+                ))}
+                {[1, Math.ceil(daysInMonth / 2), daysInMonth].map((day) => (
+                  <text key={day} x={x(day - 1)} y={H - 6} textAnchor="middle" className="ops-chart-axis">
+                    {day}
+                  </text>
+                ))}
+              </svg>
+            </div>
+            <div>
+              <p className="ops-chart-title">Day of week — {monthLabel(selected.month)}</p>
+              {barChart(
+                dow.map((d) => ({
+                  label: d.name,
+                  title: `${d.full}: ${formatCents(d.total_cents)}, ${d.orders} orders`,
+                  total_cents: d.total_cents,
+                })),
+                maxDow,
+                "Sales by day of week, Sunday to Saturday"
+              )}
+            </div>
+          </>
+        )}
+        {chartView === "weekly" && (
+          <div>
+            <p className="ops-chart-title">Weekly sales — last {weekly.length} weeks (Sun–Sat)</p>
+            {barChart(
+              weekly.map((w) => ({
+                label: w.label,
+                title: `Week of ${w.start}: ${formatCents(w.total_cents)}, ${w.orders} orders`,
+                total_cents: w.total_cents,
+              })),
+              maxWeekly,
+              "Weekly sales, last 12 weeks"
+            )}
+          </div>
+        )}
+        {chartView === "monthly" && (
+          <div>
+            <p className="ops-chart-title">Monthly sales</p>
+            {barChart(
+              monthlySeries.map((m) => ({
+                label: monthLabel(m.month).split(" ")[0].slice(0, 3),
+                title: `${monthLabel(m.month)}: ${formatCents(m.total_cents)}, ${m.orders} orders`,
+                total_cents: m.total_cents,
+              })),
+              maxMonthly,
+              "Monthly sales by month"
+            )}
+          </div>
+        )}
+        {sources.length > 0 && (
+          <div>
+            <p className="ops-chart-title">Orders by source — {monthLabel(selected.month)}</p>
+            <div className="ops-chart-sources">
+              {sources.map((s) => (
+                <div key={s.source} className="ops-chart-source-row">
+                  <span className="ops-chart-source-label">
+                    {s.label} · {s.orders}
+                  </span>
+                  <div className="ops-chart-source-track">
+                    <div
+                      className="ops-chart-source-bar"
+                      style={{ width: `${Math.max(2, (s.revenue_cents / maxSource) * 100)}%` }}
+                    />
+                  </div>
+                  <span className="ops-chart-source-value">{formatCents(s.revenue_cents)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className="ops-muted">
+          Paid website/app/kiosk orders only, Denver time — same scope as the
+          tax report below. Clover and marketplaces are not included.
+        </p>
+      </section>
+    );
+  }
+
   function renderMonthlyTax() {
     const monthly = reports?.monthly ?? [];
     const selected =
@@ -3209,6 +3490,7 @@ export default function AdminPanel() {
     if (!reports) return <p className="ops-muted">Loading reports…</p>;
     return (
       <>
+        {renderSalesCharts()}
         {renderMonthlyTax()}
         <section className="ops-card">
           <h3>Last 30 days</h3>
