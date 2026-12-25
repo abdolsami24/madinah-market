@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { getStripe } from "@/lib/stripe";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
 import { markOrderPaid } from "@/lib/orders";
+import { activateGiftCard, restoreGiftForOrder } from "@/lib/giftCard";
 import type Stripe from "stripe";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,9 @@ export async function POST(req: Request) {
   if (event.type === "checkout.session.completed") {
     const session = event.data.object as Stripe.Checkout.Session;
     try {
+      if (session.metadata?.gift_card_id) {
+        if (session.payment_status === "paid") await activateGiftCard(session.metadata.gift_card_id);
+      }
       let orderId = Number(session.metadata?.order_id ?? 0);
       if (!orderId) {
         // Fall back to the session id stored on the order at checkout time.
@@ -45,6 +49,11 @@ export async function POST(req: Request) {
       // Still answer 200 so Stripe does not retry forever on a data problem;
       // the failure is logged for the owner to investigate.
     }
+  }
+  if (event.type === "checkout.session.expired") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const orderId = Number(session.metadata?.order_id ?? 0);
+    if (orderId) await restoreGiftForOrder(orderId);
   }
   // Native app PaymentSheet (Stage 1): enable "payment_intent.succeeded"
   // on this endpoint in the Stripe dashboard. Idempotent via markOrderPaid.
