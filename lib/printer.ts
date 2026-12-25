@@ -139,6 +139,7 @@ export interface TicketOrder {
   free_delivery?: boolean;
   tip_cents: number;
   total_cents: number;
+  gift_card_cents?: number;
   created_at: string;
   scheduled_for?: string | null;
 }
@@ -818,6 +819,10 @@ export function buildTicketText(
   lines.push(...wrap(`Type: ${typeWord}`));
   lines.push("Store: Madinah Market");
   lines.push(...wrap(`Name: ${custName}`));
+  if ((order.gift_card_cents ?? 0) > 0) {
+    lines.push(dash, `Gift card -${formatCents(order.gift_card_cents ?? 0)}`,
+      `Due ${formatCents(Math.max(0, order.total_cents - (order.gift_card_cents ?? 0)))}`);
+  }
   lines.push(dash, "Paid", rule);
   // House Delivery ONLY (Sami's rule — DoorDash/Shipday tickets
   // never carry a QR): the driver scans this code on the paper

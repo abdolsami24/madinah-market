@@ -25,7 +25,7 @@ export function upsellLabel(item: MenuItem): string {
   return LABELS[item.id] ?? item.name;
 }
 
-const DRINK_OPTION = /soda|coke|water|yogurt drink|red bull|monster/i;
+const DRINK_OPTION = /soda|coke|coca-cola|cola|water|yogurt drink|red bull|monster/i;
 
 /**
  * Which upsell items to show for this bag, in display order.
@@ -38,7 +38,8 @@ const DRINK_OPTION = /soda|coke|water|yogurt drink|red bull|monster/i;
 export function completeMealItems(
   menu: MenuItem[],
   cart: UpsellCartLine[],
-  unavailable: ReadonlySet<string>
+  unavailable: ReadonlySet<string>,
+  freeSodaEarned = false
 ): MenuItem[] {
   if (cart.length === 0) return [];
 
@@ -60,14 +61,15 @@ export function completeMealItems(
     optionText.some((t) => /samosa/i.test(t));
   const inBag = new Set(cart.map((l) => l.id));
 
-  const ids: readonly string[] = hasDrink
+  const hasPita = inBag.has("pita-bread") || optionText.some((t) => /pita/i.test(t));
+  const ids: readonly string[] = hasDrink || freeSodaEarned
     ? SIDE_IDS
     : hasSamosa
       ? DRINK_IDS
       : [...DRINK_IDS, ...SIDE_IDS];
 
   return ids
-    .filter((id) => !inBag.has(id) && !unavailable.has(id))
+    .filter((id) => !inBag.has(id) && !unavailable.has(id) && !(id === "pita-bread" && hasPita))
     .map((id) => byId.get(id))
     .filter((m): m is MenuItem => !!m);
 }

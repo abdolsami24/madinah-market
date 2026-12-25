@@ -54,6 +54,7 @@ export type OrderRow = NotifyOrder &
     // not-yet-migrated DB (displays fall back to the internal id).
     monthly_key?: string | null;
     monthly_number?: number | null;
+    gift_card_cents?: number;
   };
 
 export async function getOrder(orderId: number): Promise<OrderRow | null> {
@@ -146,6 +147,9 @@ export async function markOrderPaid(
   const order = await getOrder(orderId);
   if (!order) throw new Error(`Order ${orderId} not found`);
   if (order.payment_status === "paid" || order.payment_status === "test_paid") {
+    // Repair path: if a prior call died after the paid flip but before
+    // gift apply, re-run the idempotent apply/notify (no other effects).
+    await applyGiftForOrder(orderId, order.payment_status === "paid");
     return { order, alreadyPaid: true };
   }
   const { data, error } = await supabase
@@ -156,7 +160,12 @@ export async function markOrderPaid(
     .select("*")
     .maybeSingle();
   if (error) throw error;
-  const updated = (data as OrderRow) ?? { ...order, payment_status: status };
+  if (!data) {
+    // Lost a concurrent markOrderPaid race: winner runs side effects.
+    const fresh = await getOrder(orderId);
+    return { order: fresh ?? order, alreadyPaid: true };
+  }
+  const updated = data as OrderRow;
 
   // AUTO-ACCEPT (one-tap kitchen flow, 2026-11-18): a paid order is
   // "Accepted" the moment payment lands — no staff action. Only a

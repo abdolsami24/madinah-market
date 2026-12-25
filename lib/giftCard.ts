@@ -5,7 +5,7 @@ import { getServiceClient, supabaseConfigured } from "./supabase/server";
 import { sendEmail } from "./email";
 import { formatCents } from "./menu";
 import { denverParts } from "./hours";
-import { siteUrl } from "./stripe";
+import { getStripe, siteUrl, stripeTestMode } from "./stripe";
 
 import { GIFT_DESIGNS, designOf } from "./giftCardDesigns";
 export { GIFT_DESIGNS };
@@ -47,11 +47,36 @@ export async function restoreStaleReservations(): Promise<void> {
     const { data } = await sb.from("gift_card_redemptions").select("order_id")
       .eq("status", "reserved").lt("created_at", cutoff).limit(50);
     for (const r of data ?? []) {
-      const { data: order } = await sb.from("orders")
-        .select("payment_status").eq("id", r.order_id).maybeSingle();
-      // Only unpaid (or vanished) orders release the reservation.
-      if (!order || order.payment_status === "unpaid")
-        await sb.rpc("restore_gift_card_for_order", { p_order_id: r.order_id });
+      let { data: order } = await sb.from("orders")
+        .select("payment_status,stripe_session_id,square_checkout_id,source").eq("id", r.order_id).maybeSingle();
+      if (!order) {
+        const fb = await sb.from("orders")
+          .select("payment_status,stripe_session_id,source").eq("id", r.order_id).maybeSingle();
+        order = fb.data as typeof order;
+      }
+      if (order && order.payment_status !== "unpaid") continue;
+      // Never restore while a provider payment is still payable:
+      // Stripe session open / PaymentIntent live / Square checkout live
+      // would let the customer pay the gift-reduced amount after the
+      // balance was returned (double-spend).
+      const sid = String(order?.stripe_session_id ?? "");
+      if (sid && !stripeTestMode()) {
+        try {
+          if (sid.startsWith("cs_")) {
+            const s = await getStripe().checkout.sessions.retrieve(sid);
+            if (s.status === "open") continue;
+            if (s.payment_status === "paid") continue;
+          } else if (sid.startsWith("pi_")) {
+            const pi = await getStripe().paymentIntents.retrieve(sid);
+            if (pi.status === "succeeded" || pi.status === "processing") continue;
+            if (pi.status !== "canceled") {
+              try { await getStripe().paymentIntents.cancel(sid); } catch { continue; }
+            }
+          }
+        } catch { continue; }
+      }
+      if (order?.square_checkout_id) continue; // Square webhook/cancel settles it
+      await sb.rpc("restore_gift_card_for_order", { p_order_id: r.order_id });
     }
   } catch { /* table not migrated yet */ }
 }
@@ -61,9 +86,12 @@ export async function checkGiftBalance(code: string): Promise<{ balance_cents: n
   await restoreStaleReservations();
   try {
     const { data, error } = await getServiceClient().from("gift_cards")
-      .select("balance_cents,status").eq("code", normalizeCode(code)).maybeSingle();
+      .select("balance_cents,status,delivery_date").eq("code", normalizeCode(code)).maybeSingle();
     if (error || !data) return null;
-    return data as { balance_cents: number; status: string };
+    const row = data as { balance_cents: number; status: string; delivery_date: string };
+    if (row.status === "active" && row.delivery_date > denverParts(new Date()).ymd)
+      return { balance_cents: row.balance_cents, status: "scheduled" };
+    return row;
   } catch { return null; }
 }
 
@@ -172,28 +200,38 @@ function cardHtml(card: GiftCardRow): string {
 }
 
 export async function sendReceiverEmail(card: GiftCardRow): Promise<boolean> {
+  // Atomic claim: concurrent webhook/verify/cron cannot double-send.
+  const { data: claimed } = await getServiceClient().from("gift_cards")
+    .update({ receiver_sent_at: new Date().toISOString() })
+    .eq("id", card.id).is("receiver_sent_at", null).select("id").maybeSingle();
+  if (!claimed) return true; // already sent / being sent
   const d = designOf(card.design);
   const text = `Hi ${card.to_name},\n\n${card.from_name} sent you a ${formatCents(card.amount_cents)} Madinah Market gift card (${d.label}).\n${card.message ? `\n"${card.message}"\n` : ""}\nYour code: ${card.code}\nUse it at checkout on www.denverhalal.com, in our app, or at the kiosk. Balance stays on the card until used. No expiry. Food only, no cash refund.\n\nMadinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786`;
   const ok = await sendEmail(card.to_email, `🎁 You got a ${formatCents(card.amount_cents)} Madinah Market gift card!`, text, cardHtml(card));
-  if (ok) await getServiceClient().from("gift_cards").update({ receiver_sent_at: new Date().toISOString() }).eq("id", card.id);
+  if (!ok) await getServiceClient().from("gift_cards").update({ receiver_sent_at: null }).eq("id", card.id);
   return ok;
 }
 
 export async function sendBuyerReceipt(card: GiftCardRow): Promise<void> {
+  const { data: claimed } = await getServiceClient().from("gift_cards")
+    .update({ buyer_sent_at: new Date().toISOString() })
+    .eq("id", card.id).is("buyer_sent_at", null).select("id").maybeSingle();
+  if (!claimed) return;
   const when = card.delivery_date > denverParts(new Date()).ymd
     ? `It will be emailed to ${card.to_name} on ${card.delivery_date}.`
     : `It was emailed to ${card.to_name} (${card.to_email}).`;
   const ok = await sendEmail(card.from_email, `Your Madinah Market gift card receipt — ${formatCents(card.amount_cents)}`,
     `Hi ${card.from_name},\n\nThank you! Your ${formatCents(card.amount_cents)} Madinah Market gift card for ${card.to_name} is paid. ${when}\n\nMadinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786`);
-  if (ok) await getServiceClient().from("gift_cards").update({ buyer_sent_at: new Date().toISOString() }).eq("id", card.id);
+  if (!ok) await getServiceClient().from("gift_cards").update({ buyer_sent_at: null }).eq("id", card.id);
 }
 
 /** Activate after verified Stripe payment. Idempotent. */
 export async function activateGiftCard(cardId: string): Promise<GiftCardRow | null> {
   const sb = getServiceClient();
-  const { data } = await sb.from("gift_cards")
+  const { data, error: actErr } = await sb.from("gift_cards")
     .update({ status: "active", paid_at: new Date().toISOString() })
     .eq("id", cardId).eq("status", "pending").select("*").maybeSingle();
+  if (actErr) throw actErr;
   let card = data as GiftCardRow | null;
   if (!card) {
     const { data: existing } = await sb.from("gift_cards").select("*").eq("id", cardId).maybeSingle();
@@ -214,7 +252,7 @@ export async function sendDueGiftCards(): Promise<number> {
   try {
     const today = denverParts(new Date()).ymd;
     const { data } = await getServiceClient().from("gift_cards").select("*")
-      .eq("status", "active").is("receiver_sent_at", null).lte("delivery_date", today).limit(50);
+      .eq("status", "active").is("receiver_sent_at", null).lte("delivery_date", today).order("delivery_date", { ascending: true }).limit(50);
     let sent = 0;
     for (const card of (data ?? []) as GiftCardRow[]) if (await sendReceiverEmail(card)) sent++;
     return sent;

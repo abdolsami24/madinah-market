@@ -108,9 +108,9 @@ export async function sendEmail(to: string, subject: string, text: string, html?
   const apiUrl = process.env.EMAIL_API_URL;
   const apiKey = process.env.EMAIL_API_KEY;
   const from = process.env.EMAIL_FROM || "Madinah Market <orders@taqwaacenter.com>";
-  if (!apiUrl || !apiKey) { console.log(`[email] To: ${to}\nSubject: ${subject}\n${text}`); return false; }
+  if (!apiUrl || !apiKey) { console.error("[email] not configured; email NOT sent to", to, "subject:", subject); return false; }
   try {
-    const res = await fetch(apiUrl, { method: "POST",
+    const res = await fetch(apiUrl, { method: "POST", signal: AbortSignal.timeout(10000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ from, to, subject, text, ...(html ? { html } : {}) }) });
     if (!res.ok) { console.error("[email] API error", res.status); return false; }
