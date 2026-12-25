@@ -4,13 +4,19 @@
 // Refuses to run when a real STRIPE_SECRET_KEY is configured.
 
 import { NextResponse } from "next/server";
-import { stripeTestMode } from "@/lib/stripe";
+import { stripeMissingInProduction, stripeTestMode } from "@/lib/stripe";
 import { supabaseConfigured } from "@/lib/supabase/server";
 import { markOrderPaid } from "@/lib/orders";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  if (stripeMissingInProduction()) {
+    return NextResponse.json(
+      { error: "Payment is not configured. Please call the restaurant." },
+      { status: 503 }
+    );
+  }
   if (!stripeTestMode()) {
     return NextResponse.json(
       { error: "Test mode is off — a real Stripe key is configured." },
