@@ -26,6 +26,10 @@ import {
   type CartLine,
 } from "@/lib/cartClient";
 import DishPopup from "./DishPopup";
+import CompleteMeal from "./CompleteMeal";
+import FreeSodaPromo from "./FreeSodaPromo";
+import { freeSodaOffer, freeSodaState } from "@/lib/promo";
+import { completeMealItems } from "@/lib/upsell";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import CurbsideHere from "./CurbsideHere";
 import { checkoutOffersCurbside, type Fulfillment } from "@/lib/fulfillment";
@@ -154,6 +158,9 @@ export default function Storefront({
   const [address, setAddress] = useState("");
   const [car, setCar] = useState("");
   const [note, setNote] = useState("");
+  const [giftCode, setGiftCode] = useState("");
+  const [giftBalance, setGiftBalance] = useState<number | null>(null);
+  const [giftMsg, setGiftMsg] = useState("");
   const [fee, setFee] = useState<FeeState>({ kind: "idle" });
   const [quoteNonce, setQuoteNonce] = useState(0);
   const [tipPercent, setTipPercent] = useState(10);
@@ -674,6 +681,8 @@ export default function Storefront({
           ? fee.delivery_charge_cents
           : 0;
   const total = subtotal - discountPreview + serviceFeePreview + tax + deliveryFee + tip;
+  const giftPreview = giftBalance !== null ? Math.min(giftBalance, total) : 0;
+  const duePreview = total - giftPreview;
   // Loyalty earn preview — the same rule the server awards by
   // (lib/points.ts: floor(total_cents / 200), i.e. 1 point per $2).
   // Display only; the server recomputes from the final order total.
@@ -730,6 +739,23 @@ export default function Storefront({
       });
     },
     []
+  );
+
+  // "Complete your meal" upsell row (Sami, 2026-12-24) — shown in
+  // the desktop bag panel and the bag step; one tap adds, ignoring
+  // it is no extra step. Items/prices from the live menu.
+  // Free-soda promo banner — pickup $50+ = 2 free, delivery
+  // $100+ = 3 free. Sits right above Complete your meal so the
+  // one-tap drink/side suggestions help reach the threshold.
+  const freeSodaJsx = (
+    <FreeSodaPromo subtotalCents={subtotal} fulfillment={fulfillment} />
+  );
+  const completeMealJsx = (
+    <CompleteMeal
+      items={completeMealItems(menu, cart, unavailableSet)}
+      photoOf={(item) => dishPhotos[item.id] ?? item.image}
+      onAdd={(item) => addLine(item, 1, [], "")}
+    />
   );
 
   // Quantity of the plain (no options, no instructions) line of a dish —
@@ -1092,6 +1118,7 @@ export default function Storefront({
             ? { tip_custom_cents: tipCustomCents }
             : { tip_percent: tipPercent }),
           ...(usePoints ? { use_points: true } : {}),
+          ...(giftCode.trim() ? { gift_card_code: giftCode.trim() } : {}),
           ...(scheduledFor ? { scheduled_for: scheduledFor } : {}),
         }),
       });
@@ -1124,6 +1151,12 @@ export default function Storefront({
         sessionStorage.setItem("mm_last_order", JSON.stringify(placed));
       } catch {
         /* in-memory state still covers the test-mode path */
+      }
+      if (data.paid) {
+        setSuccessOrder(data.order_id as number);
+        setCart([]); clearCart(); setShowCheckout(false);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
       }
       if (data.url) {
         window.location.href = data.url as string;
@@ -1475,6 +1508,12 @@ export default function Storefront({
         <span>Subtotal</span>
         <span>{formatCents(subtotal)}</span>
       </div>
+      {freeSodaState(subtotal, fulfillment) === "earned" && (
+        <div className="row">
+          <span>🥤 {freeSodaOffer(fulfillment).name}</span>
+          <span>$0.00</span>
+        </div>
+      )}
       {discountPreview > 0 && (
         <div className="row">
           <span>⭐ Loyalty discount ({redeemBlocks * 50} pts)</span>
@@ -1517,6 +1556,12 @@ export default function Storefront({
         <span>TOTAL</span>
         <span>{formatCents(total)}</span>
       </div>
+      {giftPreview > 0 && (
+        <>
+          <div className="row"><span>🎁 Gift card</span><span>−{formatCents(giftPreview)}</span></div>
+          <div className="row grand"><span>Pay by card</span><span>{formatCents(duePreview)}</span></div>
+        </>
+      )}
     </div>
   );
 
@@ -1732,6 +1777,8 @@ export default function Storefront({
               <>
                 {pointsNudgeJsx}
                 <div className="bag-panel-lines">{renderLines(true)}</div>
+                {freeSodaJsx}
+                {completeMealJsx}
                 {breakdownJsx}
                 {orderingClosed ? (
                   <div className="bag-panel-checkout bag-panel-checkout--static">
@@ -1811,6 +1858,8 @@ export default function Storefront({
               <div className="bag-layout">
                 <div className="bag-lines">
                   {renderLines(true)}
+                  {lines.length > 0 && freeSodaJsx}
+                  {completeMealJsx}
                   {lines.length === 0 && (
                     <p>Your bag is empty — go back to the menu and add something tasty.</p>
                   )}
@@ -2222,6 +2271,20 @@ export default function Storefront({
               </>
             )}
 
+            <div className="field">
+              <label htmlFor="co-gift">🎁 Gift card code (optional)</label>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <input id="co-gift" value={giftCode} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX"
+                  onChange={(e) => { setGiftCode(e.target.value); setGiftBalance(null); setGiftMsg(""); }} style={{ flex: 1 }} />
+                <button type="button" className="auth-link" onClick={async () => {
+                  const r = await fetch(`/api/gift-card?code=${encodeURIComponent(giftCode.trim())}`);
+                  const d = await r.json();
+                  if (r.ok) { setGiftBalance(d.balance_cents); setGiftMsg(`Balance ${formatCents(d.balance_cents)} — applied at payment.`); }
+                  else { setGiftBalance(null); setGiftMsg(d.error || "Gift card not found."); }
+                }}>Apply</button>
+              </div>
+              {giftMsg && <div className="fee-msg">{giftMsg}</div>}
+            </div>
             {accountEmail && pointsBalance !== null && (
               <div className="auth-box">
                 {pointsGate && !pointsGate.unlocked ? (

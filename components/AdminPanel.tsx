@@ -339,6 +339,7 @@ type Section =
   | "Catalog"
   | "Operations"
   | "Reports"
+  | "Gift Cards"
   | "Staff"
   | "Audit log"
   | "Security";
@@ -346,7 +347,7 @@ type Section =
 const NAV: { group: string; items: Section[] }[] = [
   { group: "Service", items: ["Overview", "Orders"] },
   { group: "Manage", items: ["Catalog", "Operations"] },
-  { group: "Insight", items: ["Reports", "Staff", "Audit log", "Security"] },
+  { group: "Insight", items: ["Reports", "Gift Cards", "Staff", "Audit log", "Security"] },
 ];
 
 // One-tap flow (2026-11-18): there is NO status step chain in this
@@ -386,6 +387,7 @@ const ICONS: Record<Section, string> = {
   Catalog: "M4 6h16M4 12h16M4 18h10",
   Operations: "M5 7h14M5 12h14M5 17h14M8 5v4M16 10v4M11 15v4",
   Reports: "M4 20V10M10 20V4M16 20v-8M21 20H3",
+  "Gift Cards": "M4 8h16v12H4zM12 8v12M4 12h16M12 8a3 3 0 1 1 3-3c0 2-3 3-3 3zm0 0a3 3 0 1 0-3-3c0 2 3 3 3 3z",
   Staff: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 19v-1a4 4 0 0 0-3-3.85M15.5 3.15a3.5 3.5 0 0 1 0 6.7",
   "Audit log": "M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6zM9 12l2 2 4-4",
   Security: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v10H6zM12 15v3",
@@ -412,6 +414,7 @@ export default function AdminPanel() {
   // Panel section data (loaded lazily per section).
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [reports, setReports] = useState<ReportsData | null>(null);
+  const [giftData, setGiftData] = useState<{ready:boolean;cards:any[];sold_cents:number;outstanding_cents:number;redeemed_cents:number}|null>(null);
   const [taxMonth, setTaxMonth] = useState("");
   const [chartView, setChartView] = useState<"daily" | "weekly" | "monthly">("daily");
   const [chartDay, setChartDay] = useState<string | null>(null);
@@ -617,6 +620,10 @@ export default function AdminPanel() {
     if (section === "Reports" && !reports) {
       panelGet<ReportsData>("section=reports").then((d) => d && setReports(d));
     }
+    if (section === "Gift Cards" && !giftData && session?.access_token) {
+      fetch("/api/admin/gift-cards", { headers: { Authorization: `Bearer ${session.access_token}` } })
+        .then((r) => r.json()).then((d) => setGiftData(d)).catch(() => {});
+    }
     if (section === "Staff" && !staffData) {
       panelGet<StaffData>("section=staff").then((d) => d && setStaffData(d));
     }
@@ -626,7 +633,7 @@ export default function AdminPanel() {
     if (section === "Security" && !security) {
       panelGet<SecurityData>("section=security").then((d) => d && setSecurity(d));
     }
-  }, [section, state, overview, orders, catalog, reports, staffData, auditData, security, loadOverview, loadOrders, loadCatalog, panelGet]);
+  }, [section, state, overview, orders, catalog, reports, giftData, session, staffData, auditData, security, loadOverview, loadOrders, loadCatalog, panelGet]);
 
   async function login(e: React.FormEvent) {
     e.preventDefault();
@@ -3512,6 +3519,37 @@ export default function AdminPanel() {
     );
   }
 
+  function renderGiftCards() {
+    if (!giftData) return <div className="panel"><p>Loading gift cards…</p></div>;
+    if (!giftData.ready) return <div className="panel"><h3>🎁 Gift Cards</h3>
+      <p>Not set up yet — run <code>supabase/gift-card-schema.sql</code> in Supabase SQL Editor, then Refresh.</p></div>;
+    const money = (c:number) => `$${(c/100).toFixed(2)}`;
+    return (<div className="panel"><h3>🎁 Gift Cards</h3>
+      <p>Sold: <strong>{money(giftData.sold_cents)}</strong> · Redeemed: <strong>{money(giftData.redeemed_cents)}</strong> · Still on cards: <strong>{money(giftData.outstanding_cents)}</strong></p>
+      <p className="ops-muted">Gift card sales are separate from food sales. Tax is charged when the card is used on an order.</p>
+      {giftData.cards.length === 0 ? <p>No gift cards yet.</p> : (
+      <div style={{overflowX:"auto"}}><table><thead><tr>
+        <th>Code</th><th>Amount</th><th>Balance</th><th>Buyer</th><th>Receiver</th><th>Delivery</th><th>Status</th><th></th>
+      </tr></thead><tbody>
+      {giftData.cards.map((c:any) => (<tr key={c.id}>
+        <td>{c.code}</td><td>{money(c.amount_cents)}</td><td>{money(c.balance_cents)}</td>
+        <td>{c.from_name}<br/><span className="ops-muted">{c.from_email}</span></td>
+        <td>{c.to_name}<br/><span className="ops-muted">{c.to_email}</span></td>
+        <td>{c.delivery_date}{c.receiver_sent_at ? " ✓ sent" : ""}</td><td>{c.status}</td>
+        <td>{c.paid_at && (c.status === "active" ? (
+          <button type="button" className="ops-btn" onClick={async () => {
+            await fetch("/api/admin/gift-cards", { method:"POST", headers:{Authorization:`Bearer ${session?.access_token}`,"Content-Type":"application/json"}, body: JSON.stringify({action:"deactivate",id:c.id}) });
+            setGiftData(null);
+          }}>Deactivate</button>) : c.status === "deactivated" ? (
+          <button type="button" className="ops-btn" onClick={async () => {
+            await fetch("/api/admin/gift-cards", { method:"POST", headers:{Authorization:`Bearer ${session?.access_token}`,"Content-Type":"application/json"}, body: JSON.stringify({action:"activate",id:c.id}) });
+            setGiftData(null);
+          }}>Activate</button>) : null)}</td>
+      </tr>))}
+      </tbody></table></div>)}
+    </div>);
+  }
+
   function renderReports() {
     if (!reports) return <p className="ops-muted">Loading reports…</p>;
     return (
@@ -3879,6 +3917,7 @@ export default function AdminPanel() {
               setOrders(null);
               setCatalog(null);
               setReports(null);
+              setGiftData(null);
               setStaffData(null);
               setAuditData(null);
               setSecurity(null);
@@ -3894,6 +3933,7 @@ export default function AdminPanel() {
         {section === "Catalog" && renderCatalog()}
         {section === "Operations" && renderOperations()}
         {section === "Reports" && renderReports()}
+        {section === "Gift Cards" && renderGiftCards()}
         {section === "Staff" && renderStaff()}
         {section === "Audit log" && renderAudit()}
         {section === "Security" && renderSecurity()}

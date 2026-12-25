@@ -17,6 +17,7 @@ const LINKS = [
   { href: "/menu", label: "Menu" },
   { href: "/deals", label: "Deals" },
   { href: "/rewards", label: "Rewards" },
+  { href: "/gift-card", label: "Gift Cards" },
   { href: "/visit", label: "Visit" },
   { href: "/account", label: "Account" },
   { href: "/track", label: "Track order" },

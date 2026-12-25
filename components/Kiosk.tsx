@@ -41,6 +41,10 @@ import { computeServiceFeeCents, type ServiceFeeConfig } from "@/lib/feePricing"
 import { taxFor } from "@/lib/pricing";
 import { KIOSK_ATTRACT_AD } from "@/lib/kioskAttractAd";
 import { monthlyOrderNumberValue } from "@/lib/orderNumber";
+import CompleteMeal from "./CompleteMeal";
+import FreeSodaPromo from "./FreeSodaPromo";
+import { freeSodaState } from "@/lib/promo";
+import { completeMealItems } from "@/lib/upsell";
 
 interface CartLine {
   key: string;
@@ -109,6 +113,7 @@ export default function Kiosk({
   const [sheetItem, setSheetItem] = useState<MenuItem | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [tipCents, setTipCents] = useState(0);
+  const [giftCode, setGiftCode] = useState("");
   const [tipIsCustom, setTipIsCustom] = useState(false);
   const [tipPadOpen, setTipPadOpen] = useState(false);
   const [name, setName] = useState("");
@@ -485,6 +490,7 @@ export default function Kiosk({
           })),
           customer_name: name.trim() || undefined,
           tip_cents: tipCents,
+          ...(giftCode.trim() ? { gift_card_code: giftCode.trim() } : {}),
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -526,7 +532,7 @@ export default function Kiosk({
         // Card path: the order is saved unpaid and the Terminal is
         // waiting for the customer's card. The waiting screen polls
         // until Square reports the payment (or the countdown ends).
-        setPaying({ id: data.order_id, total: data.total_cents ?? total });
+        setPaying({ id: data.order_id, total: (data as { due_cents?: number }).due_cents ?? data.total_cents ?? total });
         setScreen("paying");
         return;
       }
@@ -884,6 +890,17 @@ export default function Kiosk({
                   </div>
                 ))}
               </div>
+              {cart.length > 0 && <FreeSodaPromo subtotalCents={subtotal} />}
+              {cart.length > 0 && (
+                <CompleteMeal
+                  items={completeMealItems(menu, cart, unavailable)}
+                  photoOf={photoOf}
+                  onAdd={(item) => {
+                    bumpActivity();
+                    addLine(item, [], 1);
+                  }}
+                />
+              )}
               <div className="kiosk-tip">
                 <span className="kiosk-tip-label">Add a tip?</span>
                 <div className="kiosk-tip-row">
@@ -929,6 +946,12 @@ export default function Kiosk({
                   <span>Subtotal</span>
                   <span>{formatCents(subtotal)}</span>
                 </div>
+                {freeSodaState(subtotal) === "earned" && (
+                  <div>
+                    <span>🥤 2 FREE Can Soda</span>
+                    <span>$0.00</span>
+                  </div>
+                )}
                 {serviceFeeCents > 0 && (
                   <div>
                     <span>Service fee</span>
@@ -955,6 +978,11 @@ export default function Kiosk({
                     : "Pay at the counter — cash or card."}
                 </p>
               </div>
+              <label className="kiosk-name">
+                <span>🎁 Gift card code (optional)</span>
+                <input type="text" value={giftCode} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX"
+                  onChange={(e) => setGiftCode(e.target.value.slice(0, 40))} autoComplete="off" />
+              </label>
               <label className="kiosk-name">
                 <span>Name for the order (optional)</span>
                 <input
