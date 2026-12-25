@@ -23,10 +23,13 @@ create table if not exists public.gift_card_redemptions (
   order_id bigint not null,
   amount_cents integer not null check (amount_cents > 0),
   status text not null default 'reserved' check (status in ('reserved','applied','restored')),
+  notified_at timestamptz,
   created_at timestamptz not null default now(),
   unique (order_id)
 );
 alter table public.orders add column if not exists gift_card_cents integer not null default 0;
+-- Sender/receiver "gift card used" emails: set once when notified.
+alter table public.gift_card_redemptions add column if not exists notified_at timestamptz;
 alter table public.gift_cards enable row level security;
 alter table public.gift_card_redemptions enable row level security;
 -- No public policies: only service-role server code touches these tables.
@@ -49,7 +52,7 @@ begin
   insert into public.gift_card_redemptions(gift_card_id, order_id, amount_cents, status)
   values (card.id, p_order_id, applied, 'reserved')
   on conflict (order_id) do update set gift_card_id=excluded.gift_card_id,
-    amount_cents=excluded.amount_cents, status='reserved', created_at=now();
+    amount_cents=excluded.amount_cents, status='reserved', notified_at=null, created_at=now();
   return query select applied, card.balance_cents - applied;
 end $$;
 
