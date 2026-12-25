@@ -6,6 +6,7 @@ import { sendEmail } from "./email";
 import { formatCents } from "./menu";
 import { denverParts } from "./hours";
 import { getStripe, siteUrl, stripeConfigured } from "./stripe";
+import { refundPointsForOrder } from "./points";
 
 import { GIFT_DESIGNS, designOf } from "./giftCardDesigns";
 export { GIFT_DESIGNS };
@@ -66,6 +67,11 @@ export async function restoreStaleReservations(): Promise<void> {
             const s = await getStripe().checkout.sessions.retrieve(sid);
             if (s.status === "open") continue;
             if (s.payment_status === "paid") continue;
+            // complete + unpaid = async payment (e.g. bank debit)
+            // still pending: it may yet succeed and finalize this
+            // order at the gift-reduced amount, so the reservation
+            // must stay held until the async result lands.
+            if (s.status === "complete") continue;
           } else if (sid.startsWith("pi_")) {
             const pi = await getStripe().paymentIntents.retrieve(sid);
             if (pi.status === "succeeded" || pi.status === "processing") continue;
@@ -75,8 +81,18 @@ export async function restoreStaleReservations(): Promise<void> {
           }
         } catch { continue; }
       }
-      if (order?.square_checkout_id) continue; // Square webhook/cancel settles it
+      // Square Terminal checkouts carry a 2-minute deadline
+      // (lib/square.ts PT2M), so a reservation already >15 minutes
+      // old can no longer be paid at the gift-reduced amount —
+      // restoring it cannot double-spend, and NOT restoring it
+      // locked the balance forever when the Square webhook/poll
+      // path missed the cancel. (order.square_checkout_id may be
+      // set or not; either way the deadline has passed.)
       await sb.rpc("restore_gift_card_for_order", { p_order_id: r.order_id });
+      // The same abandoned checkout may also hold redeemed points
+      // (app PaymentIntent path): refund them with the gift balance.
+      // Idempotent + unpaid-only inside refundPointsForOrder.
+      await refundPointsForOrder(r.order_id).catch(() => {});
     }
   } catch { /* table not migrated yet */ }
 }
@@ -105,7 +121,17 @@ export async function redeemGiftForOrder(code: string, amountCents: number, orde
   if (error) throw new Error("Gift card could not be applied. Please try again or remove the code.");
   const applied = Number((data as { applied_cents: number }[] | null)?.[0]?.applied_cents ?? 0);
   if (applied > 0) {
-    try { await getServiceClient().from("orders").update({ gift_card_cents: applied }).eq("id", orderId); } catch {}
+    // Recording the applied amount on the order must not fail
+    // silently: app/confirm checks the PaymentIntent against
+    // total - gift_card_cents, and the ticket prints the split.
+    // If the record cannot be written, release the reservation
+    // and fail the checkout instead of proceeding half-recorded.
+    const { error: updErr } = await getServiceClient().from("orders")
+      .update({ gift_card_cents: applied }).eq("id", orderId);
+    if (updErr) {
+      await restoreGiftForOrder(orderId);
+      throw new Error("Gift card could not be applied. Please try again or remove the code.");
+    }
   }
   return applied;
 }

@@ -35,6 +35,7 @@ import {
   type HouseTier,
 } from "./deliveryPricing";
 import { smsDeliveryDelivered, smsDeliveryOnItsWay } from "./sms";
+import { shipdayConfigured } from "./shipday";
 
 // ---- Settings (site_settings, same pattern as the hours editor) -------------
 
@@ -353,7 +354,13 @@ export async function createDeliveryQuote(input: {
   // (API down / rejected) falls through to Shipday below instead of
   // dead-ending delivery while another provider is enabled.
   let doordashFailure: QuoteOutcome | null = null;
-  if (settings.doordash_enabled && miles <= maxMiles) {
+  // FAIL CLOSED (re-audit 2026-12-24): in production with no
+  // DoorDash credentials, doordashMode() is "mock" — quoting then
+  // would sell a simulated delivery. Skip to Shipday/pickup.
+  const doordashUsable =
+    settings.doordash_enabled &&
+    (doordashMode() === "live" || process.env.NODE_ENV !== "production");
+  if (doordashUsable && miles <= maxMiles) {
     const outcome = await createDoorDashStoredQuote(input, settings, miles);
     if (outcome.ok) return outcome;
     doordashFailure = outcome;
@@ -371,7 +378,13 @@ export async function createDeliveryQuote(input: {
   // road distance, so quoting up to 10 straight-line miles let
   // through orders DoorDash then rejected (2026-12-13).
   const shipdayMaxMiles = Math.min(maxMiles, SHIPDAY_MAX_MILES);
-  if (settings.shipday_enabled && miles <= shipdayMaxMiles) {
+  // FAIL CLOSED (re-audit 2026-12-24): in production with no
+  // SHIPDAY_API_KEY, dispatch can only record "not sent" — do not
+  // sell Shipday delivery at quote time either.
+  const shipdayUsable =
+    settings.shipday_enabled &&
+    (shipdayConfigured() || process.env.NODE_ENV !== "production");
+  if (shipdayUsable && miles <= shipdayMaxMiles) {
     const fee = shipdayRateCents(miles);
     if (fee !== null) {
       return storeLocalQuote({

@@ -104,3 +104,75 @@ export async function storePin(
 export function isValidPinFormat(pin: unknown): pin is string {
   return typeof pin === "string" && /^\d{4}$/.test(pin);
 }
+
+// ---- Server-side PIN lockout (re-audit 2026-12-24) -------------------------
+// The pending-token attempt counter resets whenever check-in is
+// re-run, so it never actually limited online guessing of a 4-digit
+// PIN. These counters live on the profile row instead: 5 failures
+// lock PIN verification for 15 minutes, whoever asks. Fail-soft
+// until the lockout columns are migrated (kiosk-pin-schema.sql):
+// reads report "not locked" and writes no-op, exactly like the PIN
+// columns themselves before their migration.
+export const PIN_MAX_FAILURES = 5;
+export const PIN_LOCK_MS = 15 * 60 * 1000;
+
+export async function pinLockedUntil(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<number> {
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("kiosk_pin_locked_until")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error || !data?.kiosk_pin_locked_until) return 0;
+    const t = Date.parse(data.kiosk_pin_locked_until as string);
+    return Number.isFinite(t) ? t : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Records one wrong PIN; locks the account PIN at the limit. */
+export async function recordPinFailure(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<void> {
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("kiosk_pin_failed_attempts")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error) return; // columns not migrated yet — fail soft
+    const attempts =
+      ((data?.kiosk_pin_failed_attempts as number | null) ?? 0) + 1;
+    await supabase
+      .from("profiles")
+      .update({
+        kiosk_pin_failed_attempts: attempts,
+        kiosk_pin_locked_until:
+          attempts >= PIN_MAX_FAILURES
+            ? new Date(Date.now() + PIN_LOCK_MS).toISOString()
+            : null,
+      })
+      .eq("id", userId);
+  } catch {
+    /* fail soft */
+  }
+}
+
+export async function resetPinFailures(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<void> {
+  try {
+    await supabase
+      .from("profiles")
+      .update({ kiosk_pin_failed_attempts: 0, kiosk_pin_locked_until: null })
+      .eq("id", userId);
+  } catch {
+    /* fail soft */
+  }
+}

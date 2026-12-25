@@ -135,6 +135,14 @@ function feeFrom(data: Record<string, unknown>): number {
 
 export async function createDoorDashQuote(req: QuoteRequest): Promise<QuoteResult> {
   if (doordashMode() === "mock") {
+    // FAIL CLOSED in production (re-audit 2026-12-24): with the
+    // DoorDash credentials missing from Vercel, a mock quote let a
+    // customer pay a delivery fee for a simulated delivery no
+    // driver would ever run. Mock pricing is development-only;
+    // production falls through to House/Shipday/pickup instead.
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("DoorDash Drive is not configured.");
+    }
     const fee = mockDeliveryFeeCents(req.miles, req.tip_cents);
     if (fee === null) {
       throw new Error("That address is outside the delivery area.");
@@ -194,6 +202,13 @@ export interface DispatchRequest extends QuoteRequest {
  */
 export async function dispatchDoorDashDelivery(req: DispatchRequest): Promise<DeliveryResult> {
   if (doordashMode() === "mock") {
+    // FAIL CLOSED in production (see createDoorDashQuote): never
+    // record a simulated "created" delivery for a paid order.
+    // Throwing leaves the order PAID + delivery_status 'pending'
+    // with the error recorded, for the admin Retry button.
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("DoorDash Drive is not configured (credentials missing).");
+    }
     return {
       external_delivery_id: req.external_delivery_id,
       delivery_status: "created",

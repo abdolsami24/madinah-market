@@ -218,6 +218,7 @@ export function validateSelectedOptions(
   if (requested.length > 30) return null;
   const out: SelectedOption[] = [];
   const seen = new Set<string>();
+  const singleGroupsUsed = new Set<string>();
   for (const raw of requested as Record<string, unknown>[]) {
     const group = String(raw?.group ?? "");
     const name = String(raw?.name ?? "");
@@ -227,6 +228,14 @@ export function validateSelectedOptions(
     const g = (groups ?? []).find((x) => x.name === group);
     const choice = g?.choices.find((x) => x.name === name);
     if (!choice) return null;
+    // Pick-one groups are enforced HERE, not just in the popup: a
+    // tampered cart selecting every $0 choice of a single group
+    // (e.g. all three "Choose your 4 sodas" family-meal variants)
+    // would otherwise print as 12 sodas for the price of 4.
+    if (g?.single) {
+      if (singleGroupsUsed.has(group)) return null;
+      singleGroupsUsed.add(group);
+    }
     out.push({ group, name, price_delta_cents: choice.price_delta_cents });
   }
   return out;

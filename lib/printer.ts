@@ -94,6 +94,11 @@ export interface PairingInfo {
   code: string;
   code_hash: string;
   expires_at: string;
+  /** Wrong-code attempts against this pairing window (re-audit
+   *  2026-12-24: a 6-digit code with no attempt limit was brute-
+   *  forceable online during its 15-minute window; 5 misses burn
+   *  the code and the owner generates a fresh one). */
+  attempts?: number;
 }
 
 export interface PrinterStore {
@@ -1130,6 +1135,14 @@ export async function pairBridge(
     throw new Error("That pairing code has expired — generate a new one in Admin.");
   }
   if (check === "mismatch") {
+    const attempts = (store.pairing?.attempts ?? 0) + 1;
+    if (attempts >= 5 || !store.pairing) {
+      await deleteKey(PAIRING_KEY);
+      throw new Error(
+        "Too many wrong pairing codes — that code is cancelled. Generate a new one in Admin."
+      );
+    }
+    await writeKey(PAIRING_KEY, { ...store.pairing, attempts });
     throw new Error("Wrong pairing code — check the six digits in Admin and try again.");
   }
   // Snapshot the cutoff BEFORE issuing the token (fail closed: if the
@@ -1265,6 +1278,15 @@ export async function bridgeJobs(store: PrinterStore): Promise<PrintJob[]> {
     .or(
       `created_at.gte.${new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()},` +
         `scheduled_for.gte.${new Date().toISOString()}`
+    )
+    // Mirror pendingOrderJobs' cutoff/recency rule IN the query too:
+    // cutoff-skipped orders (paid while OFF, >3h old, <48h old) are
+    // filtered out in memory, so without this they fill the
+    // oldest-first limit(100) and newer orders starve until the
+    // skipped rows age past 48 hours. A second .or() is ANDed.
+    .or(
+      `id.gt.${state.cutoff_order_id},` +
+        `created_at.gte.${new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()}`
     );
   if (excludeIds.length > 0) {
     ordersQuery = ordersQuery.not("id", "in", `(${excludeIds.join(",")})`);

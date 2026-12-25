@@ -16,6 +16,7 @@
 // - Idempotent: unique (order_id, reason) index makes re-runs no-ops.
 
 import { getServiceClient } from "./supabase/server";
+import { getStripe, stripeConfigured } from "./stripe";
 
 export const POINTS_PER_BLOCK = 50;
 export const BLOCK_VALUE_CENTS = 200; // $2.00
@@ -247,8 +248,61 @@ export async function getMonthSpentCents(
   );
 }
 
+/**
+ * Give back points held by checkouts abandoned >30 minutes ago.
+ * Web sessions expire at 30 min (webhook refunds), but an app
+ * PaymentIntent never expires on its own: without this, dismissing
+ * PaymentSheet locked the redeemed points forever. The provider
+ * payment is verified dead (session expired / PI canceled here)
+ * BEFORE refunding, so a refunded discount can never still be paid
+ * for (double-spend). Fail-soft: any error leaves points untouched.
+ */
+async function restoreStalePointsForUser(userId: string): Promise<void> {
+  try {
+    const supabase = getServiceClient();
+    const cutoff = new Date(Date.now() - 30 * 60_000).toISOString();
+    const { data, error } = await supabase
+      .from("orders")
+      .select("id, stripe_session_id")
+      .eq("user_id", userId)
+      .eq("payment_status", "unpaid")
+      .gt("points_redeemed", 0)
+      .lt("created_at", cutoff)
+      .limit(10);
+    if (error || !data) return;
+    for (const row of data) {
+      const orderId = row.id as number;
+      const sid = String(row.stripe_session_id ?? "");
+      if (sid && !stripeConfigured()) continue; // cannot verify — keep held
+      if (sid.startsWith("cs_")) {
+        try {
+          const s = await getStripe().checkout.sessions.retrieve(sid);
+          // open = still payable; complete+unpaid = async payment
+          // pending; complete+paid = webhook finalizes. Only an
+          // expired session is provably dead.
+          if (s.status !== "expired") continue;
+        } catch { continue; }
+      } else if (sid.startsWith("pi_")) {
+        try {
+          const pi = await getStripe().paymentIntents.retrieve(sid);
+          if (pi.status === "succeeded" || pi.status === "processing") continue;
+          if (pi.status !== "canceled") {
+            try { await getStripe().paymentIntents.cancel(sid); }
+            catch { continue; }
+          }
+        } catch { continue; }
+      }
+      // No provider link (session/PI creation failed after redeem,
+      // or its link update failed and checkout canceled it): no
+      // payable payment exists for this order.
+      await refundPointsForOrder(orderId).catch(() => {});
+    }
+  } catch { /* fail-soft */ }
+}
+
 /** The full loyalty picture for one customer (balance + unlock gate). */
 export async function getPointsStatus(userId: string): Promise<PointsStatus> {
+  await restoreStalePointsForUser(userId);
   const now = new Date();
   const [rows, monthSpentCents] = await Promise.all([
     loadLedger(userId),
@@ -321,14 +375,41 @@ export async function earnPointsForPaidOrder(order: {
   await insertLedgerRow(order.user_id, order.id, points, "earn");
 }
 
-/** Spends points at checkout. Caller must have validated the balance. */
+/**
+ * Spends points at checkout. The caller validated the balance, but
+ * that read is not atomic with this insert: two concurrent checkouts
+ * (two tabs / double-tap / web+app) could both pass the balance
+ * check and both take the discount for the same points. So after
+ * inserting, replay the ledger up to THIS redeem: if the spendable
+ * balance at that point did not cover it, this checkout is the
+ * overdraw — refund its redeem and throw, and the caller aborts
+ * before any payment session exists (restoring any gift hold).
+ * The earlier redeem is untouched, so exactly one discount stands.
+ */
 export async function redeemPointsForOrder(
   userId: string,
   orderId: number,
   points: number
 ): Promise<void> {
   if (points <= 0) return;
-  await insertLedgerRow(userId, orderId, -points, "redeem");
+  const inserted = await insertLedgerRow(userId, orderId, -points, "redeem");
+  if (!inserted) return; // already recorded for this order (retry)
+  const rows = await loadLedger(userId);
+  const idx = rows.findIndex(
+    (r) => r.order_id === orderId && r.reason === "redeem"
+  );
+  if (idx === -1) return;
+  const atMs = new Date(rows[idx].created_at).getTime();
+  const { balance } = spendableFromBuckets(
+    computeBuckets(rows.slice(0, idx)),
+    atMs
+  );
+  if (balance < points) {
+    await insertLedgerRow(userId, orderId, points, "refund").catch((err) =>
+      console.error("[points] overdraw refund failed:", err)
+    );
+    throw new Error("Points balance changed — not enough points for this discount.");
+  }
 }
 
 /**

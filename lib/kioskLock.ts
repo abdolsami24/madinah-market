@@ -11,7 +11,7 @@
 // already-unlocked device locks again, because its cookie no longer
 // matches the new token, and staff re-enter the new PIN once.
 
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 /** Staff unlock code for the kiosk. Lives ONLY in this file. */
 export const KIOSK_PIN = "797488";
@@ -35,4 +35,31 @@ export function isKioskUnlocked(_req: { headers: Headers }): boolean {
   // To restore the lock, reinstate the cookie check against
   // kioskCookieToken() here.
   return true;
+}
+
+// ---- Per-order kiosk payment token (re-audit 2026-12-24) -------------------
+// The device PIN gate is OFF at Sami's request (isKioskUnlocked above),
+// so /api/kiosk/pay-cancel and /api/kiosk/pay-status were reachable by
+// anyone on the internet who guessed a sequential order id — cancelling
+// a stranger's in-flight Terminal payment. The order route now returns
+// this unguessable HMAC token (keyed with the server-only service-role
+// key, same pattern as lib/kioskCheckin) and both routes require it.
+// No customer-visible change: the kiosk screen passes it through.
+export function kioskPayToken(orderId: number): string | null {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) return null;
+  return createHmac("sha256", key)
+    .update(`madinah-kiosk-pay:${orderId}`)
+    .digest("base64url");
+}
+
+export function kioskPayTokenOk(
+  orderId: number,
+  presented: string | null | undefined
+): boolean {
+  const expected = kioskPayToken(orderId);
+  if (!expected || !presented) return false;
+  const a = Buffer.from(presented);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }

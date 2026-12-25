@@ -6,6 +6,7 @@
 
 import { formatCents } from "./menu";
 import { formatMonthlyOrderNumber } from "./orderNumber";
+import { formatPickupWhenLabel } from "./hours";
 
 export interface NotifyOrder {
   id: number;
@@ -29,6 +30,12 @@ export interface NotifyOrder {
   free_delivery?: boolean;
   tip_cents: number;
   total_cents: number;
+  /** Loyalty discount already subtracted from total_cents. */
+  discount_cents?: number;
+  points_redeemed?: number;
+  /** Gift-card amount applied; card paid total_cents minus this. */
+  gift_card_cents?: number;
+  scheduled_for?: string | null;
   payment_status: string;
   /** Monthly display number — absent until the monthly schema runs. */
   monthly_key?: string | null;
@@ -46,6 +53,9 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
     `New order ${formatMonthlyOrderNumber(order)} — ${order.fulfillment.toUpperCase()} (${order.payment_status})`,
     `Customer: ${order.customer_name ?? "-"}  Phone: ${order.customer_phone ?? "-"}`,
     order.note?.trim() ? `Note: ${order.note.trim()}` : "",
+    order.scheduled_for
+      ? `Scheduled pickup: ${formatPickupWhenLabel(order.scheduled_for)}`
+      : "",
     order.fulfillment === "delivery" ? `Delivery address: ${order.delivery_address ?? "-"}` : "",
     order.fulfillment === "curbside"
       ? `Car (curbside): ${order.car_description ?? "-"}`
@@ -55,6 +65,9 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
     lines,
     "",
     `Subtotal: ${formatCents(order.subtotal_cents)}`,
+    (order.discount_cents ?? 0) > 0
+      ? `Loyalty discount${order.points_redeemed ? ` (${order.points_redeemed} pts)` : ""}: -${formatCents(order.discount_cents ?? 0)}`
+      : "",
     (order.service_fee_cents ?? 0) > 0
       ? `Service fee: ${formatCents(order.service_fee_cents ?? 0)}`
       : "",
@@ -70,6 +83,12 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
         : "",
     order.tip_cents > 0 ? `Tip: ${formatCents(order.tip_cents)}` : "",
     `TOTAL: ${formatCents(order.total_cents)}`,
+    (order.gift_card_cents ?? 0) > 0
+      ? `Gift card: -${formatCents(order.gift_card_cents ?? 0)}`
+      : "",
+    (order.gift_card_cents ?? 0) > 0
+      ? `Paid by card: ${formatCents(Math.max(0, order.total_cents - (order.gift_card_cents ?? 0)))}`
+      : "",
   ]
     .filter(Boolean)
     .join("\n");
