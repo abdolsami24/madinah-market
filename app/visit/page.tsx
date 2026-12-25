@@ -9,15 +9,31 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Visit Us — Madinah Bakery & Kabob",
+  title: "Visit Us — Madinah Market",
   description:
-    "Madinah Bakery & Kabob, 3126 S Parker Rd, Aurora, CO 80014. Call 720-763-0786.",
+    "Madinah Market, 3126 S Parker Rd, Aurora, CO 80014. Call 720-763-0786.",
+  openGraph: {
+    title: "Visit Us — Madinah Market",
+    description: "Madinah Market, 3126 S Parker Rd, Aurora, CO 80014 — hours, directions and phone.",
+    url: "https://www.denverhalal.com/visit",
+    images: ["/logo.png"],
+  },
 };
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default async function VisitPage() {
   const hours = await getHoursConfig();
+  // Christmas note: shown only Dec 20–25 (Denver) each year. We are
+  // open Christmas Day with normal hours — no holiday closure.
+  const denverNow = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(new Date());
+  const denverMonth = Number(denverNow.find((p) => p.type === "month")?.value);
+  const denverDay = Number(denverNow.find((p) => p.type === "day")?.value);
+  const showChristmasNote = denverMonth === 12 && denverDay >= 20 && denverDay <= 25;
   const pickup = pickupWindows(hours);
   const delivery = deliveryWindows(hours);
 
@@ -26,7 +42,7 @@ export default async function VisitPage() {
       <h2 className="category-title">Visit us</h2>
       <div className="panel visit-panel">
         <p className="visit-name">
-          <strong>Madinah Bakery &amp; Kabob</strong>
+          <strong>Madinah Market</strong>
         </p>
         <p>Aurora, Colorado · 100% halal</p>
         <p>
@@ -44,6 +60,13 @@ export default async function VisitPage() {
         <p>
           📞 <a href="tel:+17207630786">720-763-0786</a>
         </p>
+        {showChristmasNote && (
+          <p>
+            🎄 <strong>Open Christmas Day (Dec 25) — normal hours</strong>{" "}
+            (10:00 AM – 8:00 PM; online ordering closes a little earlier, as
+            usual).
+          </p>
+        )}
         <h3>Opening hours</h3>
         <table className="hours-table">
           <thead>
