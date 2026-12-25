@@ -98,6 +98,9 @@ import { sendOrderToFreshKds, type FreshKdsOrder } from "@/lib/freshkds";
 import { earnPointsForPaidOrder } from "@/lib/points";
 import { isKioskUnlocked } from "@/lib/kioskLock";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
+import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
+import { markOrderPaid } from "@/lib/orders";
+import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import {
   clearSquareOrder,
@@ -208,6 +211,8 @@ export async function POST(req: Request) {
   if (soldOut) {
     return bad(`${soldOut.name} just sold out — please remove it from your order.`);
   }
+  // Free-soda promo: kiosk is pickup, $50+ server adds 2 free $0.
+  lines = applyFreeSodaPromo(lines, "pickup");
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -221,6 +226,14 @@ export async function POST(req: Request) {
   // Pickup totals: no delivery fee, no discount; the tip is the one
   // validated above. computeTotals echoes it back as totals.tip_cents.
   const totals = computeTotals(lines, 0, tip_cents, 0, service_fee_cents);
+  const giftCode = normalizeCode(body.gift_card_code);
+  let giftBalance = 0;
+  if (giftCode) {
+    const bal = await checkGiftBalance(giftCode);
+    if (!bal || bal.status !== "active" || bal.balance_cents <= 0)
+      return bad("Gift card code is not valid or has no balance. Please ask at the counter.");
+    giftBalance = bal.balance_cents;
+  }
 
   const supabase = getServiceClient();
 
@@ -344,12 +357,27 @@ export async function POST(req: Request) {
       return bad("Could not place the order. Please ask at the counter.", 500);
     }
     const orderId = order.id as number;
+    let gift_cents = 0;
+    if (giftCode) {
+      const want = giftBalance >= totals.total_cents ? totals.total_cents : giftBalance;
+      try { gift_cents = await redeemGiftForOrder(giftCode, want, orderId); }
+      catch { return bad("Gift card could not be applied. Please ask at the counter."); }
+      if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
+    }
+    const due_cents = totals.total_cents - gift_cents;
+    if (gift_cents > 0 && due_cents === 0) {
+      const paid = await markOrderPaid(orderId, "paid");
+      return NextResponse.json({ ok: true, order_id: orderId, total_cents: totals.total_cents,
+        gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines), pay_status: "paid",
+        monthly_key: paid.order.monthly_key ?? null, monthly_number: paid.order.monthly_number ?? null,
+        display_number: formatMonthlyOrderNumber(paid.order) });
+    }
     let checkout: SquareCheckout;
     try {
       checkout = await createTerminalCheckout({
         orderId,
-        totalCents: totals.total_cents,
-        tipCents: totals.tip_cents,
+        totalCents: due_cents,
+        tipCents: Math.min(totals.tip_cents, due_cents),
         deviceId: square.deviceId,
       });
     } catch (err) {
@@ -357,6 +385,7 @@ export async function POST(req: Request) {
       // the order so it never surfaces, and send the customer to the
       // counter (staff take the order on Square POS, as today).
       console.error("[kiosk] Square checkout create failed:", err);
+      await restoreGiftForOrder(orderId);
       await clearSquareOrder(orderId);
       return NextResponse.json(
         {
@@ -381,7 +410,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       order_id: orderId,
-      total_cents: totals.total_cents,
+      total_cents: totals.total_cents, gift_card_cents: gift_cents, due_cents, free_soda: hasFreeSoda(lines),
       pay_status: "awaiting",
       checkout_id: checkout.id,
       // Monthly number is assigned when the card payment lands
@@ -442,6 +471,7 @@ export async function POST(req: Request) {
     ok: true,
     order_id: orderId,
     total_cents: totals.total_cents,
+    free_soda: hasFreeSoda(lines),
     // Pay-at-counter orders are test_paid, so they never get a
     // monthly number; display falls back to the internal id.
     monthly_key: null,
