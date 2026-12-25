@@ -10,7 +10,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CART_EVENT, loadCart, cartItemCount } from "@/lib/cartClient";
-import { PICKUP_HOURS, denverParts, formatMinutes } from "@/lib/hours";
+import {
+  DEFAULT_HOURS_CONFIG,
+  denverParts,
+  formatMinutes,
+  pickupWindows,
+  type HoursConfig,
+} from "@/lib/hours";
 
 const LINKS = [
   { href: "/", label: "Home" },
@@ -34,8 +40,6 @@ function compactTime(mins: number, alwaysMinutes: boolean): string {
     : `${h}`;
 }
 
-// Same windows the ordering logic uses (lib/hours), so the bar can never drift.
-const PICKUP_BAR = `Pickup: Mon\u2013Sat ${compactTime(PICKUP_HOURS[1].open, false)}\u2013${compactTime(PICKUP_HOURS[1].close, true)} \u00b7 Sun ${compactTime(PICKUP_HOURS[0].open, false)}\u2013${compactTime(PICKUP_HOURS[0].close, true)}`;
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -43,18 +47,51 @@ export default function TopNav() {
   const [subtotalCents, setSubtotalCents] = useState(0);
   const [open, setOpen] = useState(false);
   // Open-now status for the header (Lovable port round 2): computed
-  // from the same PICKUP_HOURS windows the info bar prints, in Denver
+  // from the same pickup windows the info bar prints, in Denver
   // time, refreshed every minute. Null until the first client compute
   // so server and first client render agree.
   const [openStatus, setOpenStatus] = useState<{
     isOpen: boolean;
     text: string;
   } | null>(null);
+  // Admin-editable pickup hours (public /api/admin state), with
+  // the built-in defaults until the fetch lands / if it fails —
+  // the bar must not keep printing the defaults after Sami edits
+  // hours in Admin while checkout enforces the edited windows.
+  const [hoursCfg, setHoursCfg] = useState<HoursConfig>(DEFAULT_HOURS_CONFIG);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/admin")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const h = d?.hours as HoursConfig | undefined;
+        const win = (w: unknown) =>
+          !!w &&
+          typeof (w as { open?: unknown }).open === "number" &&
+          typeof (w as { close?: unknown }).close === "number";
+        if (
+          alive &&
+          h &&
+          win(h.pickup_mon_sat) &&
+          win(h.pickup_sun) &&
+          win(h.delivery_mon_sat) &&
+          win(h.delivery_sun)
+        ) {
+          setHoursCfg(h);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const pickupWins = pickupWindows(hoursCfg);
+  const pickupBar = `Pickup: Mon\u2013Sat ${compactTime(pickupWins[1].open, false)}\u2013${compactTime(pickupWins[1].close, true)} \u00b7 Sun ${compactTime(pickupWins[0].open, false)}\u2013${compactTime(pickupWins[0].close, true)}`;
 
   useEffect(() => {
     const compute = () => {
       const parts = denverParts(new Date());
-      const win = PICKUP_HOURS[parts.dayIndex];
+      const win = pickupWindows(hoursCfg)[parts.dayIndex];
       const isOpen = parts.minutes >= win.open && parts.minutes < win.close;
       setOpenStatus({
         isOpen,
@@ -66,7 +103,7 @@ export default function TopNav() {
     compute();
     const t = setInterval(compute, 60000);
     return () => clearInterval(t);
-  }, []);
+  }, [hoursCfg]);
 
   useEffect(() => {
     const update = () => {
@@ -106,7 +143,7 @@ export default function TopNav() {
       <div className="topbar">
         <span>📍 3126 S Parker Rd, Aurora, CO 80014</span>
         <a href="tel:+17207630786">📞 720-763-0786</a>
-        <span>🕙 {PICKUP_BAR}</span>
+        <span>🕙 {pickupBar}</span>
       </div>
       <header className="site-header">
         <div className="header-inner">

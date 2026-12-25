@@ -50,6 +50,30 @@ function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
+/** True when an insert failed because another order already spent
+ * this delivery quote (orders_delivery_quote_id_unique). Such an
+ * error must NEVER take the missing-column fallbacks below: they
+ * would re-insert the order WITHOUT the quote link/provider and
+ * resurrect a spent quote as a second, quoteless delivery. */
+function isQuoteAlreadyUsed(error: { code?: string; message?: string } | null): boolean {
+  return (
+    !!error &&
+    (error.code === "23505" || /duplicate key/i.test(error.message ?? "")) &&
+    /delivery_quote/i.test(error.message ?? "")
+  );
+}
+
+function quoteUsedResponse() {
+  return NextResponse.json(
+    {
+      error:
+        "Your delivery quote expired, so we refreshed the fee. Please review the total and place the order again.",
+      code: "quote_expired",
+    },
+    { status: 409 }
+  );
+}
+
 export async function POST(req: Request) {
   if (!supabaseConfigured()) {
     return bad("Ordering is not configured yet (database). Please call the restaurant.", 503);
@@ -316,6 +340,13 @@ export async function POST(req: Request) {
         discount_cents = redemption.discount_cents;
         points_redeemed = redemption.points;
       }
+      // Explicit toggle, zero discount (balance dropped under 50 —
+      // e.g. held by an abandoned checkout — or subtotal under one
+      // block): never silently charge full price / extra gift
+      // balance. The customer unticks to continue without it.
+      if (points_redeemed <= 0) {
+        return bad("Your points could not be applied to this order — untick Use my points to continue without the discount.");
+      }
     } catch (err) {
       // The customer asked to spend points: never silently charge
       // full price because the balance check hiccuped.
@@ -399,7 +430,7 @@ export async function POST(req: Request) {
     })
     .select("id")
     .single();
-  if (error && /source/i.test(error.message)) {
+  if (error && !isQuoteAlreadyUsed(error) && /source/i.test(error.message)) {
     // supabase/order-source-schema.sql not run yet — save the order
     // without the source column (everything else is unchanged).
     console.warn("[checkout] source column missing — inserting without it.");
@@ -419,7 +450,7 @@ export async function POST(req: Request) {
       .select("id")
       .single());
   }
-  if (error && /sms_consent/i.test(error.message)) {
+  if (error && !isQuoteAlreadyUsed(error) && /sms_consent/i.test(error.message)) {
     // supabase/sms-consent-schema.sql not run yet — save the order
     // without the consent column (everything else is unchanged).
     console.warn("[checkout] sms_consent column missing — inserting without it.");
@@ -439,7 +470,7 @@ export async function POST(req: Request) {
       .select("id")
       .single());
   }
-  if (error && /note/i.test(error.message)) {
+  if (error && !isQuoteAlreadyUsed(error) && /note/i.test(error.message)) {
     // supabase/order-note-schema.sql not run yet — save the order
     // without the note (everything else about the order is unchanged).
     console.warn("[checkout] Note column missing — inserting without it.");
@@ -458,7 +489,7 @@ export async function POST(req: Request) {
       .select("id")
       .single());
   }
-  if (error && /(delivery_|service_fee|free_delivery|car_description)/i.test(error.message)) {
+  if (error && !isQuoteAlreadyUsed(error) && /(delivery_|service_fee|free_delivery|car_description)/i.test(error.message)) {
     // supabase/service-fee-promo-schema.sql not run yet — save the
     // order without the two newest columns (totals are unchanged;
     // only the service-fee / free-delivery record is not stored).
@@ -475,7 +506,7 @@ export async function POST(req: Request) {
       .select("id")
       .single());
   }
-  if (error && /delivery_/i.test(error.message)) {
+  if (error && !isQuoteAlreadyUsed(error) && /delivery_/i.test(error.message)) {
     // supabase/stage3-schema.sql not run yet — save the order without
     // the Stage 3 columns (the delivery still works end to end; only
     // the quote link / markup split is not recorded).
@@ -486,6 +517,7 @@ export async function POST(req: Request) {
       .select("id")
       .single());
   }
+  if (error && isQuoteAlreadyUsed(error)) return quoteUsedResponse();
   if (error || !order) {
     console.error("[checkout] insert failed:", error);
     return bad("Could not create the order. Please try again.", 500);

@@ -31,6 +31,31 @@ function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
+/** Spent delivery quote (orders_delivery_quote_id_unique): never
+ * take the base-row fallback, which would re-insert the order
+ * WITHOUT the quote link/provider and resurrect the spent quote
+ * as a second, quoteless delivery. */
+function isQuoteAlreadyUsed(error: { code?: string; message?: string } | null): boolean {
+  return (
+    !!error &&
+    (error.code === "23505" || /duplicate key/i.test(error.message ?? "")) &&
+    /delivery_quote/i.test(error.message ?? "")
+  );
+}
+
+/** Only a genuinely missing column (migration not run yet) may
+ * take the base-row fallback; any other insert failure (unique
+ * quote, FK, constraint) must surface, not silently drop the
+ * provider / service-fee / SMS-consent record. */
+function isMissingColumn(error: { code?: string; message?: string } | null): boolean {
+  return (
+    !!error &&
+    (error.code === "PGRST204" ||
+      error.code === "42703" ||
+      /could not find the .* column|column .* does not exist/i.test(error.message ?? ""))
+  );
+}
+
 function stripePublishableKey(): string {
   return process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || process.env.STRIPE_PUBLISHABLE_KEY || "";
 }
@@ -155,6 +180,12 @@ export async function POST(req: Request) {
         discount_cents = r.discount_cents;
         points_redeemed = r.points;
       }
+      // Explicit toggle, zero discount (e.g. points held by a
+      // canceled PaymentSheet checkout): never silently charge
+      // full price — the customer turns the toggle off to continue.
+      if (points_redeemed <= 0) {
+        return bad("Your points could not be applied to this order — turn off Use my points to continue without the discount.");
+      }
     } catch (err) {
       console.error("[app/checkout] points check failed:", err);
       return bad("Your points could not be checked. Please try again, or turn off Use my points.", 500);
@@ -189,7 +220,13 @@ export async function POST(req: Request) {
     delivery_provider, service_fee_cents: totals.service_fee_cents, free_delivery,
     car_description: null, note: note || null, sms_consent,
   }).select("id").single();
-  if (error) {
+  if (error && isQuoteAlreadyUsed(error)) {
+    return NextResponse.json(
+      { error: "Your delivery quote expired, so we refreshed the fee. Please review the total and place the order again.", code: "quote_expired" },
+      { status: 409 }
+    );
+  }
+  if (error && isMissingColumn(error)) {
     console.warn("[app/checkout] full insert failed, retrying base row:", error.message);
     ({ data: order, error } = await supabase.from("orders").insert(baseRow).select("id").single());
   }
@@ -232,7 +269,13 @@ export async function POST(req: Request) {
     discount_cents: totals.discount_cents, points_redeemed,
     points_to_earn: customerUser ? Math.floor(totals.total_cents / EARN_CENTS_PER_POINT) : 0, gift_card_cents: gift_cents, due_cents, free_soda: hasFreeSoda(lines),
   };
-  if (gift_cents > 0 && due_cents === 0) {
+  // $0 due finalizes with no card charge however it got there:
+  // gift card covering the total, OR loyalty points covering the
+  // whole subtotal (tax $0, no tip/delivery/service fee). The old
+  // gift-only gate sent a points-covered order to a $0
+  // PaymentIntent, which Stripe rejects — the customer could
+  // never spend points on a fully-covered order in the app.
+  if (due_cents === 0) {
     try {
       await markOrderPaid(orderId, "paid");
     } catch (err) {
@@ -249,6 +292,14 @@ export async function POST(req: Request) {
       }
     }
     return NextResponse.json({ paid: true, ...summary });
+  }
+  if (due_cents < 50) {
+    // Below Stripe's $0.50 minimum (e.g. gift balance moved between
+    // the balance check and the reservation): release the holds
+    // and say so, instead of a PaymentIntent creation failure.
+    if (gift_cents > 0) await restoreGiftForOrder(orderId).catch(() => {});
+    await refundPointsForOrder(orderId).catch(() => {});
+    return bad("Order total is too small to pay by card. Please add an item.");
   }
   if (stripeTestMode()) return NextResponse.json({ test_mode: true, ...summary });
   const publishable = stripePublishableKey();

@@ -255,9 +255,28 @@ export async function sendBuyerReceipt(card: GiftCardRow): Promise<void> {
   if (!ok) await getServiceClient().from("gift_cards").update({ buyer_sent_at: null }).eq("id", card.id);
 }
 
-/** Activate after verified Stripe payment. Idempotent. */
-export async function activateGiftCard(cardId: string): Promise<GiftCardRow | null> {
+/**
+ * Activate after verified Stripe payment. Idempotent. When the
+ * caller passes the amount Stripe actually collected, it must
+ * equal the card's face amount — metadata alone never activates
+ * a card paid for a different amount (same rule as orders).
+ */
+export async function activateGiftCard(
+  cardId: string,
+  paidAmountCents?: number | null
+): Promise<GiftCardRow | null> {
   const sb = getServiceClient();
+  if (paidAmountCents !== undefined) {
+    const { data: existing } = await sb.from("gift_cards")
+      .select("amount_cents").eq("id", cardId).maybeSingle();
+    if (!existing || paidAmountCents !== (existing as { amount_cents: number }).amount_cents) {
+      console.error("[gift-card] paid amount mismatch — NOT activating:", {
+        cardId,
+        paidAmountCents,
+      });
+      return null;
+    }
+  }
   const { data, error: actErr } = await sb.from("gift_cards")
     .update({ status: "active", paid_at: new Date().toISOString() })
     .eq("id", cardId).eq("status", "pending").select("*").maybeSingle();

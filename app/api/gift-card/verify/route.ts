@@ -15,7 +15,10 @@ export async function POST(req: Request) {
     if (!cardId || session.payment_status !== "paid")
       return NextResponse.json({ paid: false });
     if (!session.livemode) return NextResponse.json({ paid: false });
-    const card = await activateGiftCard(cardId);
+    const card = await activateGiftCard(
+      cardId,
+      session.currency === "usd" ? session.amount_total : null
+    );
     if (!card || card.status !== "active")
       return NextResponse.json({ error: "Payment received, activation pending. Please refresh in a minute." }, { status: 502 });
     return NextResponse.json({ paid: true, delivery_date: card.delivery_date, to_name: card.to_name });

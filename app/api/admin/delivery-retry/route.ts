@@ -101,7 +101,13 @@ export async function POST(req: Request) {
   // production could only fail mock-mode — a failed Shipday dispatch
   // had NO working retry). Refresh is webhook-driven: report the
   // status Shipday last sent us.
-  if (row.delivery_provider === "shipday") {
+  // Legacy Shipday orders (pre-provider-column) have provider null
+  // but a shipday_status — same fallback the Shipday webhook uses.
+  // Without it, retry fell through to DoorDash for a Shipday order.
+  if (
+    row.delivery_provider === "shipday" ||
+    (row.delivery_provider == null && row.shipday_status != null)
+  ) {
     if (action === "refresh") {
       return NextResponse.json({
         ok: true,

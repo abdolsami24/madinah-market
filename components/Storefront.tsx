@@ -159,6 +159,11 @@ export default function Storefront({
   const [car, setCar] = useState("");
   const [note, setNote] = useState("");
   const [giftCode, setGiftCode] = useState("");
+  // Latest typed code, for the Apply race guard below: the async
+  // handler's closure only sees the code from its render, so
+  // comparing against state there could attach one card's balance
+  // to a different code typed while the check was in flight.
+  const giftCodeRef = useRef("");
   const [giftBalance, setGiftBalance] = useState<number | null>(null);
   const [giftMsg, setGiftMsg] = useState("");
   const [fee, setFee] = useState<FeeState>({ kind: "idle" });
@@ -2292,16 +2297,19 @@ export default function Storefront({
               <label htmlFor="co-gift">🎁 Gift card code (optional)</label>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <input id="co-gift" value={giftCode} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX"
-                  onChange={(e) => { setGiftCode(e.target.value); setGiftBalance(null); setGiftMsg(""); }} style={{ flex: 1 }} />
+                  onChange={(e) => { giftCodeRef.current = e.target.value; setGiftCode(e.target.value); setGiftBalance(null); setGiftMsg(""); }} style={{ flex: 1 }} />
                 <button type="button" className="auth-link" disabled={!giftCode.trim()} onClick={async () => {
                   const code = giftCode.trim();
                   try {
                     const r = await fetch(`/api/gift-card?code=${encodeURIComponent(code)}`);
                     const d = await r.json();
-                    if (code !== giftCode.trim()) return;
+                    if (code !== giftCodeRef.current.trim()) return;
                     if (r.ok && d.balance_cents > 0) { setGiftBalance(d.balance_cents); setGiftMsg(`Balance ${formatCents(d.balance_cents)} — applied at payment.`); }
                     else { setGiftBalance(null); setGiftMsg(r.ok ? "Gift card balance is $0." : d.error || "Gift card not found."); }
-                  } catch { setGiftBalance(null); setGiftMsg("Could not check gift card. Try again."); }
+                  } catch {
+                    if (code !== giftCodeRef.current.trim()) return;
+                    setGiftBalance(null); setGiftMsg("Could not check gift card. Try again.");
+                  }
                 }}>Apply</button>
               </div>
               {giftMsg && <div className="fee-msg">{giftMsg}</div>}

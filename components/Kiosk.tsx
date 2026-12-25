@@ -126,13 +126,23 @@ export default function Kiosk({
     monthly_key?: string | null;
     monthly_number?: number | null;
     total: number;
+    /** Full order total (before any gift-card tender) — loyalty
+     *  earns on this, not on the card amount due. */
+    orderTotal?: number;
     /** True when the order was paid by card on the Terminal (the
      *  confirmation then says Paid, not pay-at-the-counter). */
     paid?: boolean;
   } | null>(null);
   // Square card payment in flight: the order exists server-side as
   // unpaid and the Terminal is waiting for the customer's card.
-  const [paying, setPaying] = useState<{ id: number; total: number; payToken?: string } | null>(
+  const [paying, setPaying] = useState<{
+    id: number;
+    /** Amount due on the Terminal (after gift tender). */
+    total: number;
+    /** Full order total — loyalty earns on this. */
+    orderTotal?: number;
+    payToken?: string;
+  } | null>(
     null
   );
   const [paySecondsLeft, setPaySecondsLeft] = useState(0);
@@ -333,7 +343,7 @@ export default function Kiosk({
         void cancelPayment(paying.id, paying.payToken).then((result) => {
           if (!alive) return;
           if (result?.already_paid) {
-            setConfirmed({ id: paying.id, total: paying.total, paid: true });
+            setConfirmed({ id: paying.id, total: paying.total, orderTotal: paying.orderTotal, paid: true });
             setPaying(null);
             setGiftCode("");
             setScreen("done");
@@ -368,6 +378,7 @@ export default function Kiosk({
             monthly_key: d.monthly_key ?? null,
             monthly_number: d.monthly_number ?? null,
             total: paying.total,
+            orderTotal: paying.orderTotal,
             paid: true,
           });
           setPaying(null);
@@ -557,7 +568,12 @@ export default function Kiosk({
         // Card path: the order is saved unpaid and the Terminal is
         // waiting for the customer's card. The waiting screen polls
         // until Square reports the payment (or the countdown ends).
-        setPaying({ id: data.order_id, total: (data as { due_cents?: number }).due_cents ?? data.total_cents ?? total, payToken: data.pay_token });
+        setPaying({
+          id: data.order_id,
+          total: (data as { due_cents?: number }).due_cents ?? data.total_cents ?? total,
+          orderTotal: data.total_cents ?? total,
+          payToken: data.pay_token,
+        });
         setScreen("paying");
         return;
       }
@@ -567,6 +583,7 @@ export default function Kiosk({
         monthly_key: data.monthly_key ?? null,
         monthly_number: data.monthly_number ?? null,
         total: data.total_cents ?? total,
+        orderTotal: data.total_cents ?? total,
         paid: data.pay_status === "paid",
       });
       setScreen("done");
@@ -1105,12 +1122,17 @@ export default function Kiosk({
               counter and listen for your number.
             </p>
           )}
-          {checkIn && Math.floor(confirmed.total / 100) > 0 && (
-            <p className="kiosk-done-points">
-              ⭐ {checkIn.name}, you earned{" "}
-              {Math.floor(confirmed.total / 100)} points on this order!
-            </p>
-          )}
+{/* Loyalty earns 1 point per $2 of the full order total
+              (lib/points.ts EARN_CENTS_PER_POINT) — the old /100
+              promised double the points actually awarded. */}
+          {checkIn &&
+            Math.floor((confirmed.orderTotal ?? confirmed.total) / 200) > 0 && (
+              <p className="kiosk-done-points">
+                ⭐ {checkIn.name}, you earned{" "}
+                {Math.floor((confirmed.orderTotal ?? confirmed.total) / 200)}{" "}
+                points on this order!
+              </p>
+            )}
           <button type="button" className="kiosk-done-btn" onClick={resetAll}>
             Done
           </button>
@@ -1141,6 +1163,7 @@ export default function Kiosk({
               cancelInFlightRef.current = true;
               const orderId = paying.id;
               const totalDue = paying.total;
+              const orderTotal = paying.orderTotal;
               const result = await cancelPayment(orderId, paying.payToken);
               cancelInFlightRef.current = false;
               // The gift code never survives a cancel, whichever way
@@ -1149,7 +1172,7 @@ export default function Kiosk({
               setGiftCode("");
               if (result?.already_paid) {
                 // Card landed before the cancel: this IS a paid order.
-                setConfirmed({ id: orderId, total: totalDue, paid: true });
+                setConfirmed({ id: orderId, total: totalDue, orderTotal, paid: true });
                 setPaying(null);
                 setScreen("done");
                 return;

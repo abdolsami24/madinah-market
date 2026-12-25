@@ -92,7 +92,7 @@ import {
   getServiceClient,
   supabaseConfigured,
 } from "@/lib/supabase/server";
-import { getSettings, getUnavailableIds } from "@/lib/admin";
+import { getSettings, getUnavailableIds, getHoursConfig } from "@/lib/admin";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { sendOrderToFreshKds, type FreshKdsOrder } from "@/lib/freshkds";
 import { earnPointsForPaidOrder } from "@/lib/points";
@@ -103,8 +103,10 @@ import { markOrderPaid } from "@/lib/orders";
 import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import {
+  cancelTerminalCheckout,
   clearSquareOrder,
   createTerminalCheckout,
+  finalizeSquareOrder,
   getSquareRuntime,
   squareEnvConfigured,
   type SquareCheckout,
@@ -201,18 +203,24 @@ export async function POST(req: Request) {
       403
     );
   }
-  const closedKiosk = asapOrderingProblem("pickup");
+  // Admin-editable hours, same as web/app checkout — the kiosk
+  // must not keep enforcing the built-in defaults after Sami
+  // changes them in Admin (it would sell after an earlier close,
+  // or refuse orders inside a later one).
+  const closedKiosk = asapOrderingProblem(
+    "pickup",
+    new Date(),
+    await getHoursConfig()
+  );
   if (closedKiosk) return bad(closedKiosk + " Please order at the counter.", 403);
   if (!settings.pickup_enabled) {
     return bad("Pickup ordering is currently off. Please order at the counter.", 400);
   }
 
   let lines;
+  const pricingMenu = await getPricingMenuById();
   try {
-    lines = buildLines(
-      body.items as { id: string; qty: number }[],
-      await getPricingMenuById()
-    );
+    lines = buildLines(body.items as { id: string; qty: number }[], pricingMenu);
   } catch (err) {
     return bad(err instanceof Error ? err.message : "Invalid cart");
   }
@@ -224,7 +232,11 @@ export async function POST(req: Request) {
     return bad(`${soldOut.name} just sold out — please remove it from your order.`);
   }
   // Free-soda promo: kiosk is pickup, $50+ server adds 2 free $0.
-  lines = applyFreeSodaPromo(lines, "pickup", !unavailable.has("can-soda"));
+  lines = applyFreeSodaPromo(
+    lines,
+    "pickup",
+    !!pricingMenu["can-soda"] && !unavailable.has("can-soda")
+  );
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -441,14 +453,70 @@ export async function POST(req: Request) {
         { status: 502 }
       );
     }
-    // Link the checkout to the order (best-effort: before
-    // square-schema.sql runs, the webhook and polling fall back to
-    // the checkout's reference_id, which is this order's id).
-    const { error: linkErr } = await supabase
+    // Link the checkout to the order. This link is load-bearing, not
+    // best-effort (final audit 2026-12-25): pay-status/pay-cancel find
+    // the checkout through it, so an unlinked live checkout could be
+    // "cancelled" kiosk-side (gift restored, order cleared) while the
+    // Terminal still took the card — after which finalize refuses the
+    // amount mismatch and the paid order never surfaces. Retry once;
+    // if the link still cannot be stored, cancel the checkout at
+    // Square before answering, and only restore/clear when Square
+    // confirms it is dead. A COMPLETED checkout finalizes instead;
+    // an unknown/pending state leaves order + gift reservation for
+    // the webhook (reference_id fallback) to settle.
+    let { error: linkErr } = await supabase
       .from("orders")
       .update({ square_checkout_id: checkout.id })
       .eq("id", orderId);
-    if (linkErr) console.warn("[kiosk] square_checkout_id not stored:", linkErr.message);
+    if (linkErr) {
+      ({ error: linkErr } = await supabase
+        .from("orders")
+        .update({ square_checkout_id: checkout.id })
+        .eq("id", orderId));
+    }
+    if (linkErr) {
+      console.error("[kiosk] square_checkout_id not stored:", linkErr.message);
+      let settled: SquareCheckout | null = null;
+      try {
+        settled = await cancelTerminalCheckout(checkout.id);
+      } catch (err) {
+        console.error("[kiosk] unlinked checkout cancel failed:", err);
+      }
+      if (settled?.status === "COMPLETED") {
+        const done = await finalizeSquareOrder(
+          orderId,
+          settled.payment_ids[0] ?? null,
+          settled.amount_cents ?? null
+        );
+        if (done) {
+          return NextResponse.json({
+            ok: true,
+            order_id: orderId,
+            total_cents: totals.total_cents,
+            gift_card_cents: gift_cents,
+            free_soda: hasFreeSoda(lines),
+            pay_status: "paid",
+            monthly_key: null,
+            monthly_number: null,
+            display_number: formatMonthlyOrderNumber({ id: orderId }),
+          });
+        }
+      } else if (
+        settled?.status === "CANCELED" ||
+        settled?.status === "FAILED"
+      ) {
+        await restoreGiftForOrder(orderId);
+        await clearSquareOrder(orderId);
+      }
+      return NextResponse.json(
+        {
+          error:
+            "Card payment isn't working right now — please order at the counter.",
+          pay_failed: true,
+        },
+        { status: 502 }
+      );
+    }
     return NextResponse.json({
       ok: true,
       order_id: orderId,

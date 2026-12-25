@@ -21,6 +21,7 @@ struct CheckoutView: View {
     @State private var smsConsent = false
     @State private var usePoints = false
     @State private var quoteID: String?
+    @State private var quoteExpiresAt: Date?
     @State private var deliveryCents: Int?
     @State private var message: String?
     @State private var busy = false
@@ -35,9 +36,20 @@ struct CheckoutView: View {
         if let custom = Double(customTip), custom > 0 { return Int(custom * 100) }
         return cart.subtotalCents * tipPercent / 100
     }
-    private var taxCents: Int { Int((Double(cart.subtotalCents) * 0.08).rounded()) }
+    // Loyalty discount preview, mirroring the server (50 pts = $2
+    // blocks, capped at the subtotal, only when unlocked) so the
+    // estimate and the Pay button match what PaymentSheet charges.
+    private var discountCents: Int {
+        guard usePoints, session.pointsUnlocked,
+              let balance = session.pointsBalance else { return 0 }
+        return min(balance / 50, cart.subtotalCents / 200) * 200
+    }
+    private var taxCents: Int {
+        Int((Double(cart.subtotalCents - discountCents) * 0.08).rounded())
+    }
     private var estimateCents: Int {
-        cart.subtotalCents + taxCents + tipCents + (fulfillment == "delivery" ? (deliveryCents ?? 0) : 0)
+        cart.subtotalCents - discountCents + taxCents + tipCents
+            + (fulfillment == "delivery" ? (deliveryCents ?? 0) : 0)
     }
 
 
@@ -197,6 +209,7 @@ struct CheckoutView: View {
             }
             Section {
                 row("Subtotal", cart.subtotalCents)
+                if discountCents > 0 { row("Loyalty discount", -discountCents) }
                 row("Sales tax (8%)", taxCents)
                 if fulfillment == "delivery" { row("Delivery fee", deliveryCents ?? 0) }
                 if tipCents > 0 { row("Tip", tipCents) }
@@ -252,16 +265,23 @@ struct CheckoutView: View {
             ])
             struct Quote: Decodable {
                 let quoteID: String?; let deliveryChargeCents: Int?
+                let expiresAt: String?
                 let error: String?; let message: String?
                 enum CodingKeys: String, CodingKey {
                     case quoteID = "quote_id"
                     case deliveryChargeCents = "delivery_charge_cents"
+                    case expiresAt = "expires_at"
                     case error, message
                 }
             }
             let quote = try JSONDecoder().decode(Quote.self, from: data)
             if let id = quote.quoteID {
                 quoteID = id; deliveryCents = quote.deliveryChargeCents; message = nil
+                let iso = ISO8601DateFormatter()
+                iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                quoteExpiresAt = quote.expiresAt.flatMap {
+                    iso.date(from: $0) ?? ISO8601DateFormatter().date(from: $0)
+                }
             } else {
                 message = quote.message ?? "Delivery is not available for that address."
             }
@@ -269,9 +289,21 @@ struct CheckoutView: View {
     }
 
     private func placeOrder() async {
-        if fulfillment == "delivery" && quoteID == nil {
-            await fetchQuote()
-            if quoteID == nil { return }
+        // Refresh the Supabase session first: an expired access
+        // token would make the server treat this as a guest order
+        // (no points earned/redeemed) while the app shows signed-in.
+        await session.refreshSessionIfNeeded()
+        if fulfillment == "delivery" {
+            // An expired quote can never be spent; re-quote and let
+            // the customer see the refreshed fee before paying.
+            // (Previously the stale quoteID was retried forever.)
+            if let quoteExpiresAt, quoteExpiresAt <= Date() {
+                quoteID = nil; deliveryCents = nil; self.quoteExpiresAt = nil
+            }
+            if quoteID == nil {
+                await fetchQuote()
+                if quoteID == nil { return }
+            }
         }
         busy = true; defer { busy = false }
         do {
@@ -291,15 +323,27 @@ struct CheckoutView: View {
             let data = try await session.request("/api/app/checkout", method: "POST", body: body)
             struct Checkout: Decodable {
                 let orderID: Int; let clientSecret: String?; let publishableKey: String?
-                let pointsToEarn: Int?
+                let pointsToEarn: Int?; let paid: Bool?
                 enum CodingKeys: String, CodingKey {
                     case orderID = "order_id"
                     case clientSecret = "client_secret"
                     case publishableKey = "publishable_key"
                     case pointsToEarn = "points_to_earn"
+                    case paid
                 }
             }
             let checkout = try JSONDecoder().decode(Checkout.self, from: data)
+            // $0 due (points and/or gift card covered the whole
+            // order): the server already marked it paid and sends
+            // no PaymentIntent — confirm here instead of reporting
+            // card payment as unconfigured.
+            if checkout.paid == true {
+                pointsToEarn = checkout.pointsToEarn ?? 0
+                confirmedOrderID = checkout.orderID
+                cart.clear()
+                await session.refreshAccount()
+                return
+            }
             guard let secret = checkout.clientSecret, let key = checkout.publishableKey, !key.isEmpty else {
                 message = "Card payment is not configured yet. Please call us at 720-763-0786."
                 return
@@ -315,7 +359,15 @@ struct CheckoutView: View {
             let sheet = PaymentSheet(paymentIntentClientSecret: secret, configuration: config)
             paymentSheet = sheet
             present(sheet)
-        } catch { message = error.localizedDescription }
+        } catch {
+            // A rejected quote (expired / already used / address
+            // changed) must not be retried as-is: clear it so the
+            // next Pay tap fetches a fresh fee to review.
+            if error.localizedDescription.lowercased().contains("delivery quote") {
+                quoteID = nil; deliveryCents = nil; quoteExpiresAt = nil
+            }
+            message = error.localizedDescription
+        }
     }
 
     // Present via UIKit: the SwiftUI .paymentSheet modifier needs a

@@ -134,6 +134,10 @@ export default function KitchenBoard({
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
+  // Feed health (final audit 2026-12-25): a failed poll used to keep
+  // the stale board silently. Any failure shows a banner until a
+  // poll succeeds again (same rule as the list view).
+  const [feedError, setFeedError] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
   // Print-ticket feedback: a note above the grid + a short global busy
   // window so a double-tap can't queue two copies of the same ticket.
@@ -229,8 +233,12 @@ export default function KitchenBoard({
       const res = await fetch("/api/kitchen/orders", {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setFeedError(true);
+        return;
+      }
       const data = (await res.json()) as { orders: KitchenOrder[] };
+      setFeedError(false);
       const list = data.orders ?? [];
 
       // New-arrival handling for newly seen PAID orders: ONE soft
@@ -254,7 +262,7 @@ export default function KitchenBoard({
       firstLoadRef.current = false;
       setOrders(list);
     } catch {
-      /* next poll retries */
+      setFeedError(true); /* banner shows; next poll retries */
     }
   }, [session, alertsOn]);
 
@@ -406,6 +414,16 @@ export default function KitchenBoard({
             />
           </div>
         </div>
+
+        {feedError && (
+          <p
+            role="alert"
+            style={{ marginTop: "1rem", fontWeight: 700, color: "#b3261e" }}
+          >
+            ⚠️ Order feed is not updating — this screen may be stale.
+            Check the connection / sign in again.
+          </p>
+        )}
 
         {printNote && (
           <p

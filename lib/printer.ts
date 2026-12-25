@@ -1140,7 +1140,11 @@ export async function setPrinterEnabled(enabled: boolean): Promise<void> {
       await saveState({ ...fresh.state, cutoff_order_id: cutoff });
     }
   }
-  await saveConfig({ ...store.config, enabled });
+  // Fresh config at write time too (final audit 2026-12-25): the
+  // first read's config could predate a reprint/test queued during
+  // the max-id query, and saving it would silently drop that queue.
+  const fresh = await getPrinterStore();
+  await saveConfig({ ...fresh.config, enabled });
 }
 
 /** Queues a one-shot test ticket for the bridge's next poll. */
@@ -1277,6 +1281,24 @@ export function rescanOutstanding(state: BridgeState, config: PrinterConfig): bo
 }
 
 /**
+ * Re-reads the store at action time (final audit 2026-12-25). The
+ * snapshot authenticateBridge returned can be seconds old by the
+ * time sync/jobs/ack run (the route's auto-ready sweep sits between
+ * auth and the action), and writing that stale state back would
+ * resurrect an old cutoff / drop printed_ids an ack just recorded —
+ * duplicate tickets or an OFF-period flood. Null when the token
+ * changed under us (revoked / re-paired): the caller must not write
+ * state for a pairing that no longer exists.
+ */
+async function freshStoreForBridge(
+  store: PrinterStore
+): Promise<PrinterStore | null> {
+  const fresh = await getPrinterStore();
+  if (!fresh.tokenHash || fresh.tokenHash !== store.tokenHash) return null;
+  return fresh;
+}
+
+/**
  * Heartbeat: records last-seen, the computer name and (when sent) the
  * printer list; reports back the admin's current choices.
  */
@@ -1289,6 +1311,16 @@ export async function bridgeSync(
   rescan_requested: boolean;
   pairing_valid: boolean;
 }> {
+  const fresh = await freshStoreForBridge(store);
+  if (!fresh) {
+    return {
+      selected_printer: null,
+      copies: 1,
+      rescan_requested: false,
+      pairing_valid: false,
+    };
+  }
+  store = fresh;
   const state: BridgeState = { ...store.state, last_seen_at: new Date().toISOString() };
   if (typeof input.computer_name === "string" && input.computer_name.trim()) {
     state.computer_name = input.computer_name.trim().slice(0, 80);
@@ -1334,7 +1366,9 @@ async function resolveMenuNumbers(): Promise<Record<string, string>> {
  * the server; the bridge program is unchanged.
  */
 export async function bridgeJobs(store: PrinterStore): Promise<PrintJob[]> {
-  const { state, config } = store;
+  const fresh = await freshStoreForBridge(store);
+  if (!fresh) return [];
+  const { state, config } = fresh;
   const supabase = getServiceClient();
   // select("*") is deliberate: it picks up optional columns (car
   // text, the order note, ...) whenever their schema file has run and
@@ -1422,6 +1456,9 @@ export async function bridgeAck(
   ok: boolean,
   error: string | null
 ): Promise<void> {
+  const fresh = await freshStoreForBridge(store);
+  if (!fresh) return;
+  store = fresh;
   let next: BridgeState | null = null;
   if (jobId.startsWith("order:")) {
     const orderId = Math.floor(Number(jobId.slice("order:".length)));

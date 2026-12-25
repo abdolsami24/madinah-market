@@ -434,11 +434,24 @@ export async function refundPointsForOrder(orderId: number): Promise<void> {
     .maybeSingle();
   if (!order?.user_id) return;
   if (order.payment_status !== "unpaid") return;
-  if ((order.points_redeemed as number) > 0) {
+  // Refund ONLY an actual ledger redeem. orders.points_redeemed is
+  // written at order creation, BEFORE redeemPointsForOrder runs —
+  // a checkout that aborted in between (gift failure, crash, redeem
+  // insert error) left points_redeemed > 0 with no points deducted,
+  // and refunding from that column minted fresh points out of thin
+  // air (computeBuckets treats a redeem-less refund as a new bucket).
+  const { data: redeemRow } = await supabase
+    .from("points_ledger")
+    .select("delta")
+    .eq("order_id", orderId)
+    .eq("user_id", order.user_id as string)
+    .eq("reason", "redeem")
+    .maybeSingle();
+  if (redeemRow && (redeemRow.delta as number) < 0) {
     await insertLedgerRow(
       order.user_id as string,
       orderId,
-      order.points_redeemed as number,
+      -(redeemRow.delta as number),
       "refund"
     );
   }
@@ -458,8 +471,18 @@ export async function reversePointsForCancelledOrder(orderId: number): Promise<v
   if (!order?.user_id) return;
   const userId = order.user_id as string;
 
-  if ((order.points_redeemed as number) > 0) {
-    await insertLedgerRow(userId, orderId, order.points_redeemed as number, "refund");
+  // Same mint guard as refundPointsForOrder: cancelling an unpaid
+  // checkout that never recorded its redeem must not refund points
+  // that were never deducted. Refund the ledger redeem, if any.
+  const { data: redeemRow } = await supabase
+    .from("points_ledger")
+    .select("delta")
+    .eq("order_id", orderId)
+    .eq("user_id", userId)
+    .eq("reason", "redeem")
+    .maybeSingle();
+  if (redeemRow && (redeemRow.delta as number) < 0) {
+    await insertLedgerRow(userId, orderId, -(redeemRow.delta as number), "refund");
   }
   const { data: earnRow } = await supabase
     .from("points_ledger")

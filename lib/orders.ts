@@ -134,6 +134,49 @@ async function assignMonthlyOrderNumber(order: OrderRow): Promise<void> {
 }
 
 /**
+ * Delivery dispatch for a paid delivery order, via the provider
+ * FIXED at checkout (from the verified stored quote) and saved on
+ * the order — it wins over the current settings, so flipping a
+ * switch later never reroutes an order that was already placed.
+ * Orders from before the House Delivery update have no provider
+ * saved and fall back to the settings exactly as before. Every
+ * branch is idempotent (DoorDash external-id dedupe, Shipday
+ * claim CAS, house registration CAS), so the already-paid repair
+ * path in markOrderPaid can safely re-run it. Best-effort: a
+ * failure leaves the order PAID with delivery_status 'pending' +
+ * delivery_error for the admin Retry button.
+ */
+async function dispatchPaidDelivery(order: OrderRow): Promise<void> {
+  if (order.fulfillment !== "delivery") return;
+  try {
+    const deliverySettings = await getDeliverySettings();
+    const orderProvider = order.delivery_provider ?? null;
+    if (orderProvider === "house") {
+      await registerHouseDelivery(order);
+    } else if (orderProvider === "shipday") {
+      await dispatchShipdayForOrder(order);
+    } else if (orderProvider === "doordash") {
+      await dispatchDeliveryForOrder(order);
+    } else if (deliverySettings.provider === "shipday") {
+      await dispatchShipdayForOrder(order);
+    } else {
+      await dispatchDeliveryForOrder(order);
+    }
+    const fresh = await getOrder(order.id).catch(() => null);
+    if (fresh) {
+      order.delivery_provider = fresh.delivery_provider;
+      order.delivery_external_id = fresh.delivery_external_id;
+      order.delivery_status = fresh.delivery_status;
+      order.delivery_error = fresh.delivery_error;
+      order.shipday_order_id = fresh.shipday_order_id;
+      order.shipday_status = fresh.shipday_status;
+    }
+  } catch (err) {
+    console.error("[orders] delivery dispatch failed:", err);
+  }
+}
+
+/**
  * Marks an unpaid order as paid/test_paid, then fires the owner email,
  * the customer confirmation SMS, and (for delivery orders) the
  * DoorDash Drive dispatch. Side-effect failures are recorded
@@ -147,9 +190,33 @@ export async function markOrderPaid(
   const order = await getOrder(orderId);
   if (!order) throw new Error(`Order ${orderId} not found`);
   if (order.payment_status === "paid" || order.payment_status === "test_paid") {
-    // Repair path: if a prior call died after the paid flip but before
-    // gift apply, re-run the idempotent apply/notify (no other effects).
+    // Repair path: if a prior call died after the paid flip but
+    // before its side-effects, a webhook retry lands here — re-run
+    // every IDEMPOTENT effect so a paid order is never stranded
+    // without its gift apply, monthly number, loyalty earn, or
+    // delivery dispatch. (Owner email / SMS / Fresh KDS are NOT
+    // re-run: they have no once-only claim and would duplicate.)
+    // A cancelled/cleared order gets only the gift repair — never
+    // resurrect its delivery or re-earn reversed points.
     await applyGiftForOrder(orderId, order.payment_status === "paid");
+    if (
+      order.kitchen_status !== "cancelled" &&
+      order.kitchen_status !== "cleared"
+    ) {
+      await assignMonthlyOrderNumber(order);
+      try {
+        await earnPointsForPaidOrder(order);
+      } catch (err) {
+        console.error("[orders] loyalty earn repair failed:", err);
+      }
+      if (
+        order.delivery_status !== "cancelled" &&
+        order.delivery_status !== "failed" &&
+        order.delivery_status !== "delivered"
+      ) {
+        await dispatchPaidDelivery(order);
+      }
+    }
     return { order, alreadyPaid: true };
   }
   const { data, error } = await supabase
@@ -210,47 +277,9 @@ export async function markOrderPaid(
     console.error("[orders] owner notification failed:", err);
   }
 
-  // Delivery dispatch for delivery orders, via the ACTIVE provider
-  // (Admin → Operations → Delivery; default DoorDash Drive).
-  // DoorDash (Stage 3): best-effort and idempotent — a failure leaves
-  // the order PAID with delivery_status 'pending' + delivery_error
-  // for the admin Retry button; it never fails the customer's payment.
-  // Shipday (provider switch): flat-fee dispatch via lib/shipday.ts;
-  // test orders are never really sent (Shipday has no sandbox).
-  if (updated.fulfillment === "delivery") {
-    try {
-      const deliverySettings = await getDeliverySettings();
-      // The provider was FIXED at checkout (from the verified stored
-      // quote) and saved on the order — it wins over the current
-      // settings, so flipping a switch later never reroutes an order
-      // that was already placed. Orders from before the House
-      // Delivery update have no provider saved and fall back to the
-      // settings exactly as before.
-      const orderProvider = updated.delivery_provider ?? null;
-      if (orderProvider === "house") {
-        await registerHouseDelivery(updated);
-      } else if (orderProvider === "shipday") {
-        await dispatchShipdayForOrder(updated);
-      } else if (orderProvider === "doordash") {
-        await dispatchDeliveryForOrder(updated);
-      } else if (deliverySettings.provider === "shipday") {
-        await dispatchShipdayForOrder(updated);
-      } else {
-        await dispatchDeliveryForOrder(updated);
-      }
-      const fresh = await getOrder(orderId).catch(() => null);
-      if (fresh) {
-        updated.delivery_provider = fresh.delivery_provider;
-        updated.delivery_external_id = fresh.delivery_external_id;
-        updated.delivery_status = fresh.delivery_status;
-        updated.delivery_error = fresh.delivery_error;
-        updated.shipday_order_id = fresh.shipday_order_id;
-        updated.shipday_status = fresh.shipday_status;
-      }
-    } catch (err) {
-      console.error("[orders] delivery dispatch failed:", err);
-    }
-  }
+  // Delivery dispatch (provider fixed at checkout; see
+  // dispatchPaidDelivery). Best-effort and idempotent.
+  await dispatchPaidDelivery(updated);
 
   // Fresh KDS kitchen screens (best-effort; complete no-op until
   // FRESHKDS_TOKEN is set in Vercel). Runs only on the unpaid -> paid

@@ -42,7 +42,10 @@ export async function POST(req: Request) {
     try {
       if (session.metadata?.gift_card_id) {
         if (session.payment_status === "paid" && session.livemode)
-          await activateGiftCard(session.metadata.gift_card_id);
+          await activateGiftCard(
+            session.metadata.gift_card_id,
+            session.currency === "usd" ? session.amount_total : null
+          );
         return NextResponse.json({ received: true });
       }
       // Async/delayed methods: completed != paid. The money lands

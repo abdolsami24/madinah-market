@@ -151,6 +151,11 @@ export default function KitchenList({
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
+  // Feed health (final audit 2026-12-25): a failed poll used to keep
+  // the stale list silently, so staff could work a dead board while
+  // new orders never appeared. Any failure shows a banner until a
+  // poll succeeds again.
+  const [feedError, setFeedError] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
   const [tab, setTab] = useState<Tab>("orders");
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -219,8 +224,12 @@ export default function KitchenList({
       const res = await fetch("/api/kitchen/orders", {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setFeedError(true);
+        return;
+      }
       const data = (await res.json()) as { orders: KitchenOrder[] };
+      setFeedError(false);
       const list = data.orders ?? [];
       const fresh = list.filter((o) => isPaid(o) && !seenPaidRef.current.has(o.id));
       for (const o of list) {
@@ -245,7 +254,7 @@ export default function KitchenList({
       firstLoadRef.current = false;
       setOrders(list);
     } catch {
-      /* next poll retries */
+      setFeedError(true); /* banner shows; next poll retries */
     }
   }, [session, alertsOn]);
 
@@ -493,6 +502,19 @@ export default function KitchenList({
           }}
         />
       </div>
+      {feedError && (
+        <p
+          role="alert"
+          style={{
+            marginTop: "1rem",
+            fontWeight: 700,
+            color: "#b3261e",
+          }}
+        >
+          ⚠️ Order feed is not updating — this screen may be stale. Check
+          the connection / sign in again.
+        </p>
+      )}
     </div>
   );
 
