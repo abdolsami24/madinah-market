@@ -21,10 +21,13 @@ alter table public.orders
 create index if not exists orders_user_id_idx
   on public.orders (user_id, created_at desc);
 
--- IMPORTANT: every account that exists TODAY (the kitchen login) becomes
--- staff, so the kitchen board keeps working. Accounts created after this
--- (customers signing up on the website) default to 'customer' and can
--- never open the kitchen.
+-- IMPORTANT: accounts that exist TODAY with NO profile row (the kitchen
+-- login) become staff, so the kitchen board keeps working. Existing
+-- profiles are NEVER touched (on conflict do nothing) — re-running this
+-- file can no longer promote a customer to staff. Accounts created after
+-- this (customers signing up on the website) default to 'customer' and
+-- can never open the kitchen. Do not re-run this file once customers
+-- exist without profiles: they would be inserted as staff.
 insert into public.profiles (id, role)
   select id, 'staff' from auth.users
-  on conflict (id) do update set role = 'staff';
+  on conflict (id) do nothing;
