@@ -30,7 +30,14 @@ export async function GET(req: Request) {
   const supabase = getServiceClient();
   const { data, error } = await supabase
     .from("orders")
-    .select("*")
+    // Explicit columns only: no stripe/square ids, user_id, gift or
+    // points fields in the board payload. driver_token is selected
+    // solely for the house-delivery QR and stripped below for every
+    // non-house order.
+    .select("id, monthly_key, monthly_number, customer_name, customer_phone, items_json, subtotal_cents, discount_cents, service_fee_cents, tax_cents, delivery_fee_cents, delivery_markup_cents, free_delivery, tip_cents, total_cents, fulfillment, delivery_address, car_description, customer_here_at, note, scheduled_for, payment_status, kitchen_status, shipday_order_id, shipday_status, delivery_provider, driver_token, delivery_status, source, created_at")
+    // Paid-only IN SQL, before the limit: unpaid/abandoned checkouts
+    // must not crowd paid orders out of the 200-row window.
+    .in("payment_status", ["paid", "test_paid"])
     // Today, by creation — PLUS anything scheduled for today or later.
     // One-day-ahead pickup (2026-11-26): a tomorrow order is created
     // today, so the created_at branch shows it right away; on its
@@ -58,7 +65,6 @@ export async function GET(req: Request) {
   // Unpaid records stay visible in Admin → Orders.
   const nowParts = denverParts(new Date());
   const visible = (data ?? []).filter((o) => {
-    if (o.payment_status !== "paid" && o.payment_status !== "test_paid") return false;
     if (o.kitchen_status === "cleared") {
       // Completed tab (owner, 2026-12-12): cleared orders stay
       // visible for the rest of the Denver day, then go away at
@@ -68,13 +74,16 @@ export async function GET(req: Request) {
     }
     return true;
   });
-  // Hide Stripe's internal id from the board payload; staff never need
-  // it. One-tap flow: paid orders are presented as "accepted" whatever
+  // One-tap flow: paid orders are presented as "accepted" whatever
   // legacy in-progress status the row still holds (see lib/kitchenStatus)
-  // — the database row itself is not rewritten here.
+  // — the database row itself is not rewritten here. The driver token
+  // (house-delivery QR) is kept ONLY for house-delivery orders.
   const orders = visible.map((o) => ({
     ...o,
-    stripe_session_id: undefined,
+    driver_token:
+      o.fulfillment === "delivery" && o.delivery_provider === "house"
+        ? o.driver_token
+        : undefined,
     kitchen_status: feedKitchenStatus(o),
   }));
   return NextResponse.json({ orders });
