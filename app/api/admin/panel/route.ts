@@ -227,14 +227,25 @@ export async function POST(req: Request) {
           .select("id, customer_phone, fulfillment, kitchen_status, sms_consent, monthly_key, monthly_number")
           .eq("id", orderId)
           .maybeSingle();
+        if (!prev) throw new Error("Order not found.");
+        if (
+          (prev.kitchen_status === "cancelled" ||
+            prev.kitchen_status === "cleared") &&
+          status !== prev.kitchen_status
+        ) {
+          throw new Error("This order is already closed.");
+        }
+        // Conditional flip (see /api/kitchen/status): concurrent taps
+        // fire the ready SMS / points reversal exactly once.
         const { data, error } = await supabase
           .from("orders")
           .update({ kitchen_status: status })
           .eq("id", orderId)
+          .eq("kitchen_status", prev.kitchen_status)
           .select("id, kitchen_status")
           .maybeSingle();
         if (error) throw error;
-        if (!data) throw new Error("Order not found.");
+        if (!data) return NextResponse.json({ ok: true, already: true });
         // Same SMS rule as the kitchen board (one-tap flow): the first
         // transition into ready/completed texts a pickup customer
         // (best-effort). The panel UI now only posts "cancelled" and
