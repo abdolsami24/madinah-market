@@ -608,10 +608,19 @@ export async function POST(req: Request) {
       success_url: `${siteUrl()}/menu?order=${orderId}&paid=1`,
       cancel_url: `${siteUrl()}/menu?order=${orderId}&cancelled=1`,
     });
-    await supabase
+    const { error: linkErr } = await supabase
       .from("orders")
       .update({ stripe_session_id: session.id })
       .eq("id", orderId);
+    if (linkErr) {
+      // The session link is what stops stale-restore freeing the
+      // gift/points holds while this session is still payable.
+      // Without it, kill the session and let the catch below
+      // release the holds — never hand out an unlinked session.
+      console.error("[checkout] session link failed:", linkErr);
+      await stripe.checkout.sessions.expire(session.id).catch(() => {});
+      throw new Error("Could not link payment session");
+    }
     return NextResponse.json({ url: session.url, order_id: orderId, free_soda: hasFreeSoda(lines) });
   } catch (err) {
     if (gift_cents > 0) await restoreGiftForOrder(orderId);
