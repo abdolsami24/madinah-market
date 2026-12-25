@@ -102,3 +102,18 @@ export async function sendOwnerEmail(subject: string, text: string): Promise<voi
   }
   console.log(`[owner-email] To: ${to}\nSubject: ${subject}\n${text}`);
 }
+
+/** Send email to any recipient via the same API. Returns true if handed to API. */
+export async function sendEmail(to: string, subject: string, text: string, html?: string): Promise<boolean> {
+  const apiUrl = process.env.EMAIL_API_URL;
+  const apiKey = process.env.EMAIL_API_KEY;
+  const from = process.env.EMAIL_FROM || "Madinah Market <orders@taqwaacenter.com>";
+  if (!apiUrl || !apiKey) { console.log(`[email] To: ${to}\nSubject: ${subject}\n${text}`); return false; }
+  try {
+    const res = await fetch(apiUrl, { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ from, to, subject, text, ...(html ? { html } : {}) }) });
+    if (!res.ok) { console.error("[email] API error", res.status); return false; }
+    return true;
+  } catch (err) { console.error("[email] send failed:", err); return false; }
+}

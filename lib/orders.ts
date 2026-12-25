@@ -11,6 +11,7 @@ import { smsOrderConfirmed } from "./sms";
 import { sendOrderToFreshKds } from "./freshkds";
 import { earnPointsForPaidOrder } from "./points";
 import { denverMonthKey } from "./orderNumber";
+import { applyGiftForOrder } from "./giftCard";
 
 export type OrderRow = NotifyOrder &
   ShipdayOrder & {
@@ -177,6 +178,7 @@ export async function markOrderPaid(
     console.error("[orders] auto-accept failed:", err);
   }
 
+  await applyGiftForOrder(orderId);
   // Monthly display number (#01 restarting each Denver month) —
   // assigned before every side-effect below so the owner email, SMS
   // and Fresh KDS all carry it. Fail-soft, never blocks payment.

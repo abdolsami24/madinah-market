@@ -9,6 +9,7 @@ import {
   optionsSignature,
   type SelectedOption,
 } from "./menuOptions";
+import { FREE_SODA_IDS } from "./promo";
 
 export interface OrderLine {
   id: string;
@@ -103,6 +104,10 @@ export function buildLines(
   const merged = new Map<string, OrderLine>();
   for (const raw of input) {
     const id = String(raw?.id ?? "");
+    // The free-soda promo line is server-added only (lib/promo.ts);
+    // a client sending it (old reorder, tampering) is silently dropped
+    // — checkout re-adds it exactly once if the order qualifies.
+    if (FREE_SODA_IDS.includes(id)) continue;
     const qty = Math.floor(Number(raw?.qty));
     const menuItem = menuById[id];
     if (!menuItem) throw new Error(`Unknown item: ${id}`);
@@ -131,7 +136,9 @@ export function buildLines(
       });
     }
   }
-  return [...merged.values()];
+  const lines = [...merged.values()];
+  if (lines.length === 0) throw new Error("Cart is empty");
+  return lines;
 }
 
 export function computeTotals(
