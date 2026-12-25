@@ -31,8 +31,8 @@ import {
 } from "@/lib/feePricing";
 import { formatCents } from "@/lib/menu";
 import { getServiceClient, supabaseConfigured, verifyCustomerUser } from "@/lib/supabase/server";
-import { getStripe, siteUrl, stripeTestMode } from "@/lib/stripe";
-import { getPointsStatus, redemptionFor, redeemPointsForOrder } from "@/lib/points";
+import { getStripe, siteUrl, stripeMissingInProduction, stripeTestMode } from "@/lib/stripe";
+import { getPointsStatus, redemptionFor, redeemPointsForOrder, refundPointsForOrder } from "@/lib/points";
 import { getSettings, getUnavailableIds, getHoursConfig } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
@@ -52,6 +52,12 @@ function bad(message: string, status = 400) {
 export async function POST(req: Request) {
   if (!supabaseConfigured()) {
     return bad("Ordering is not configured yet (database). Please call the restaurant.", 503);
+  }
+  // Fail closed: production without a Stripe key must never fall
+  // into test mode (free food). Checked before any order/gift/points
+  // reservation exists. Local dev keeps test mode.
+  if (stripeMissingInProduction()) {
+    return bad("Payment is not configured yet. Please call the restaurant.", 503);
   }
   let body: Record<string, unknown>;
   try {
@@ -287,7 +293,10 @@ export async function POST(req: Request) {
         points_redeemed = redemption.points;
       }
     } catch (err) {
+      // The customer asked to spend points: never silently charge
+      // full price because the balance check hiccuped.
       console.error("[checkout] points balance check failed:", err);
+      return bad("Your points could not be checked. Please try again, or untick Use my points.", 500);
     }
   }
   // The customer pays ONE merged delivery charge (pure courier fee +
@@ -471,7 +480,12 @@ export async function POST(req: Request) {
     try {
       await redeemPointsForOrder(customerUser.id, orderId, points_redeemed);
     } catch (err) {
+      // Discount is already in the total: proceeding would give it
+      // away without deducting points. Abort before payment and
+      // release any gift reservation.
       console.error("[checkout] points redeem failed:", err);
+      if (gift_cents > 0) await restoreGiftForOrder(orderId).catch(() => {});
+      return bad("Your points could not be applied. Please try again, or untick Use my points.", 500);
     }
   }
   if (due_cents === 0) {
@@ -480,6 +494,7 @@ export async function POST(req: Request) {
   }
   if (due_cents < 50) {
     if (gift_cents > 0) await restoreGiftForOrder(orderId);
+    await refundPointsForOrder(orderId).catch(() => {});
     return bad("Order total is too small to pay by card. Please add an item.");
   }
 
@@ -600,6 +615,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ url: session.url, order_id: orderId, free_soda: hasFreeSoda(lines) });
   } catch (err) {
     if (gift_cents > 0) await restoreGiftForOrder(orderId);
+    await refundPointsForOrder(orderId).catch(() => {});
     console.error("[checkout] Stripe session failed:", err);
     return bad("Payment could not be started. Please try again.", 502);
   }
