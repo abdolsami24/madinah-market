@@ -29,7 +29,14 @@ import {
   verifyPendingToken,
   MAX_PIN_ATTEMPTS,
 } from "@/lib/kioskCheckin";
-import { getPinState, isValidPinFormat, pinMatches } from "@/lib/kioskPin";
+import {
+  getPinState,
+  isValidPinFormat,
+  pinLockedUntil,
+  pinMatches,
+  recordPinFailure,
+  resetPinFailures,
+} from "@/lib/kioskPin";
 import { getProfile } from "@/lib/profiles";
 import { getPointsStatus } from "@/lib/points";
 
@@ -73,6 +80,15 @@ export async function POST(req: Request) {
   const pin = body.pin;
 
   const supabase = getServiceClient();
+  // Server-side lockout (re-audit 2026-12-24): re-checking-in mints a
+  // fresh pending token with attempts=0, so the token counter alone
+  // never limited guessing. The profile-row lock does.
+  if ((await pinLockedUntil(supabase, claims.user_id)) > Date.now()) {
+    return bad(
+      "Too many tries — please continue as guest, or ask at the counter.",
+      401
+    );
+  }
   const pinState = await getPinState(supabase, claims.user_id);
   if (pinState.kind !== "set") {
     // The account's PIN vanished (or the columns aren't migrated):
@@ -81,6 +97,7 @@ export async function POST(req: Request) {
   }
 
   if (!pinMatches(pin, pinState.hash, pinState.salt)) {
+    await recordPinFailure(supabase, claims.user_id);
     // Wrong code: ~1s delay, then 401 with the attempt counter
     // bumped inside a fresh pending token (while attempts remain).
     await new Promise((r) => setTimeout(r, 1000));
@@ -105,6 +122,7 @@ export async function POST(req: Request) {
     );
   }
 
+  await resetPinFailures(supabase, claims.user_id);
   // Correct: full session, same shape as a PIN-less check-in.
   const [profile, points] = await Promise.all([
     getProfile(claims.user_id),
