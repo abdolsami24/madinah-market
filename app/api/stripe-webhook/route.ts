@@ -30,8 +30,12 @@ export async function POST(req: Request) {
     const session = event.data.object as Stripe.Checkout.Session;
     try {
       if (session.metadata?.gift_card_id) {
-        if (session.payment_status === "paid") await activateGiftCard(session.metadata.gift_card_id);
+        if (session.payment_status === "paid" && session.livemode)
+          await activateGiftCard(session.metadata.gift_card_id);
+        return NextResponse.json({ received: true });
       }
+      // Async/delayed methods: completed != paid. Wait for paid event.
+      if (session.payment_status !== "paid") return NextResponse.json({ received: true });
       let orderId = Number(session.metadata?.order_id ?? 0);
       if (!orderId) {
         // Fall back to the session id stored on the order at checkout time.
