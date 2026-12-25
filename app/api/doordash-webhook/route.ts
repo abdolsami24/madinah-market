@@ -11,9 +11,9 @@
 // status changes are never accepted. As a second layer, after a
 // verified webhook the delivery is re-fetched from the DoorDash API
 // and the API's status wins.
-// Verification (MOCK mode): the same shared-secret check applies only
-// when DOORDASH_WEBHOOK_SECRET is set; mock deliveries are simulated
-// locally anyway.
+// Verification (MOCK mode): in production a missing
+// DOORDASH_WEBHOOK_SECRET still fails closed; only development may
+// run mock webhooks without a secret.
 //
 // The handler only records delivery status — it never touches money,
 // items, or kitchen state. DoorDash retries non-200 answers, so
@@ -38,15 +38,15 @@ function safeEqual(a: string, b: string): boolean {
 
 function verified(req: Request, rawBody: string): boolean {
   const secret = process.env.DOORDASH_WEBHOOK_SECRET;
-  if (doordashMode() === "mock") {
-    if (!secret) return true; // mock: secret optional
-  } else if (!secret) {
-    console.warn(
-      "[doordash-webhook] LIVE mode but DOORDASH_WEBHOOK_SECRET is not set — rejecting unverified webhook."
-    );
-    return false;
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      console.warn(
+        "[doordash-webhook] DOORDASH_WEBHOOK_SECRET is not set in production — rejecting unverified webhook."
+      );
+      return false;
+    }
+    return true; // development mock only
   }
-  if (!secret) return true;
   const url = new URL(req.url);
   const headerSecret = req.headers.get("x-doordash-webhook-secret") ?? "";
   if (headerSecret && safeEqual(headerSecret, secret)) return true;
