@@ -7,7 +7,7 @@ struct DealsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("🎁 Deals & promotions").font(.title2).bold()
                 card("Free Delivery — order $79.99 or more",
-                     "Order $80 or more and your delivery is on us — fresh kabobs, zero delivery fee!")
+                     "Order $79.99 or more and your delivery is on us — fresh kabobs, zero delivery fee!")
                 card("Meal Deal",
                      "Add a Meal Deal to any platter — pita bread + Coca-Cola.")
                 card("Loyalty points",
