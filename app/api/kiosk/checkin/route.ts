@@ -151,6 +151,15 @@ export async function POST(req: Request) {
   // The profile row, created exactly the way the site's own account
   // flow creates it (no-op when it already exists).
   const profile = await ensureProfile(user);
+  // Staff/kitchen accounts never check in by phone (re-audit
+  // 2026-12-24): check-in is phone-number-only and the device lock
+  // is off, so anyone who knows the owner's/kitchen phone could
+  // otherwise get a session as that account (name, points, recent
+  // orders, set-PIN). The token never granted Admin, but the
+  // impersonation itself is closed here.
+  if (profile && profile.role !== "customer") {
+    return bad(GENERIC, 403);
+  }
 
   // PIN gate: an account with a code gets only the pending token —
   // no name, no points, nothing the full token unlocks — until
