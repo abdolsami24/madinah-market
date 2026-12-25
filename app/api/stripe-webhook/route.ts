@@ -7,6 +7,7 @@ import { getStripe } from "@/lib/stripe";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
 import { markOrderPaid } from "@/lib/orders";
 import { activateGiftCard, restoreGiftForOrder } from "@/lib/giftCard";
+import { refundPointsForOrder } from "@/lib/points";
 import type Stripe from "stripe";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,30 @@ export async function POST(req: Request) {
   if (event.type === "checkout.session.expired") {
     const session = event.data.object as Stripe.Checkout.Session;
     const orderId = Number(session.metadata?.order_id ?? 0);
-    if (orderId) await restoreGiftForOrder(orderId);
+    if (orderId) {
+      await restoreGiftForOrder(orderId);
+      // Points were deducted at checkout; an expired session can
+      // never be paid, so give them back (idempotent, unpaid-only).
+      await refundPointsForOrder(orderId).catch((err) =>
+        console.error("[stripe-webhook] points refund failed:", err)
+      );
+    }
+  }
+  // Abandoned/failed payments give back gift + points reservations
+  // (both idempotent and unpaid-only). Enable these events on the
+  // endpoint in the Stripe dashboard for them to arrive.
+  if (
+    event.type === "checkout.session.async_payment_failed" ||
+    event.type === "payment_intent.canceled"
+  ) {
+    const obj = event.data.object as { metadata?: { order_id?: string } };
+    const orderId = Number(obj.metadata?.order_id ?? 0);
+    if (orderId) {
+      await restoreGiftForOrder(orderId).catch(() => {});
+      await refundPointsForOrder(orderId).catch((err) =>
+        console.error("[stripe-webhook] points refund failed:", err)
+      );
+    }
   }
   // Native app PaymentSheet (Stage 1): enable "payment_intent.succeeded"
   // on this endpoint in the Stripe dashboard. Idempotent via markOrderPaid.
