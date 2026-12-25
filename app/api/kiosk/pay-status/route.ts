@@ -90,8 +90,7 @@ export async function GET(req: Request) {
       }
       if (
         checkout.status === "CANCELED" ||
-        checkout.status === "FAILED" ||
-        checkout.status === "CANCEL_REQUESTED"
+        checkout.status === "FAILED"
       ) {
         await restoreGiftForOrder(orderId);
         await clearSquareOrder(orderId);
