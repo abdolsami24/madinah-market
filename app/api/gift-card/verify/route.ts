@@ -14,8 +14,11 @@ export async function POST(req: Request) {
     const cardId = session.metadata?.gift_card_id;
     if (!cardId || session.payment_status !== "paid")
       return NextResponse.json({ paid: false });
+    if (!session.livemode) return NextResponse.json({ paid: false });
     const card = await activateGiftCard(cardId);
-    return NextResponse.json({ paid: true, delivery_date: card?.delivery_date, to_name: card?.to_name });
+    if (!card || card.status !== "active")
+      return NextResponse.json({ error: "Payment received, activation pending. Please refresh in a minute." }, { status: 502 });
+    return NextResponse.json({ paid: true, delivery_date: card.delivery_date, to_name: card.to_name });
   } catch (err) {
     console.error("[gift-card/verify]", err);
     return NextResponse.json({ error: "Could not verify payment yet." }, { status: 502 });
