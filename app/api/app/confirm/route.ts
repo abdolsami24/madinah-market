@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     if (intent.status !== "succeeded") {
       return NextResponse.json({ error: "Payment not completed", status: intent.status }, { status: 409 });
     }
-    if (Number(intent.metadata?.order_id ?? 0) !== orderId || intent.amount !== order.total_cents) {
+    if (Number(intent.metadata?.order_id ?? 0) !== orderId || intent.amount !== order.total_cents - Number(order.gift_card_cents ?? 0)) {
       return NextResponse.json({ error: "Payment does not match this order" }, { status: 409 });
     }
     const { order: paidOrder, alreadyPaid } = await markOrderPaid(orderId, "paid");
