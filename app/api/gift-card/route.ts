@@ -30,17 +30,23 @@ export async function POST(req: Request) {
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 500 || amount > 50000)
     return bad("Amount must be between $5 and $500.");
-  const from_name = String(body.from_name ?? "").trim().slice(0, 80);
-  const to_name = String(body.to_name ?? "").trim().slice(0, 80);
-  const from_email = String(body.from_email ?? "").trim().slice(0, 160);
-  const to_email = String(body.to_email ?? "").trim().slice(0, 160);
-  const message = String(body.message ?? "").trim().slice(0, 300) || null;
+  const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  const from_name = clean(body.from_name).slice(0, 80);
+  const to_name = clean(body.to_name).slice(0, 80);
+  const from_email = clean(body.from_email);
+  const to_email = clean(body.to_email);
+  if (from_email.length > 160 || to_email.length > 160) return bad("Email address is too long.");
+  const message = clean(body.message).slice(0, 300) || null;
   const today = denverParts(new Date()).ymd;
   const delivery_date = String(body.delivery_date ?? today).slice(0, 10);
   if (from_name.length < 2 || to_name.length < 2) return bad("Please enter both names.");
   if (!emailOk(from_email) || !emailOk(to_email)) return bad("Please enter valid email addresses.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(delivery_date) || delivery_date < today)
-    return bad("Delivery date must be today or later.");
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(delivery_date) &&
+    !Number.isNaN(Date.parse(delivery_date + "T12:00:00Z")) &&
+    new Date(delivery_date + "T12:00:00Z").toISOString().slice(0, 10) === delivery_date;
+  const maxDate = new Date(Date.now() + 366 * 86400_000).toISOString().slice(0, 10);
+  if (!dateOk || delivery_date < today || delivery_date > maxDate)
+    return bad("Delivery date must be a real date within the next year.");
 
   const sb = getServiceClient();
   const { data: card, error } = await sb.from("gift_cards").insert({
@@ -55,6 +61,7 @@ export async function POST(req: Request) {
         product_data: { name: `Madinah Market eGift Card for ${to_name}` } } }],
       customer_email: from_email,
       metadata: { gift_card_id: String(card.id) },
+      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
       success_url: `${siteUrl()}/gift-card?paid=1&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${siteUrl()}/gift-card?cancelled=1`,
     });
