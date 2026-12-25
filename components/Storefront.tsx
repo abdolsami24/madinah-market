@@ -2416,7 +2416,7 @@ export default function Storefront({
                 }}
               >
                 <span>{placing ? "Placing order…" : "Place order"}</span>
-                <span>{formatCents(total)}</span>
+                <span>{formatCents(giftPreview > 0 ? duePreview : total)}</span>
               </button>
             )}
             </div>
