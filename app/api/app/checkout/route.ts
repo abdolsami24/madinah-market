@@ -14,8 +14,8 @@ import { getFeeSettings } from "@/lib/fees";
 import { computeServiceFeeCents, customerDeliveryCents, freeDeliveryApplies } from "@/lib/feePricing";
 import { formatCents } from "@/lib/menu";
 import { getServiceClient, supabaseConfigured, verifyCustomerUser } from "@/lib/supabase/server";
-import { getStripe, stripeTestMode } from "@/lib/stripe";
-import { getPointsStatus, redemptionFor, redeemPointsForOrder, EARN_CENTS_PER_POINT } from "@/lib/points";
+import { getStripe, stripeMissingInProduction, stripeTestMode } from "@/lib/stripe";
+import { getPointsStatus, redemptionFor, redeemPointsForOrder, refundPointsForOrder, EARN_CENTS_PER_POINT } from "@/lib/points";
 import { getSettings, getUnavailableIds } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
@@ -37,6 +37,8 @@ function stripePublishableKey(): string {
 
 export async function POST(req: Request) {
   if (!supabaseConfigured()) return bad("Ordering is not configured yet. Please call the restaurant.", 503);
+  // Fail closed in production with no Stripe key (never test mode).
+  if (stripeMissingInProduction()) return bad("Payment is not configured yet. Please call the restaurant.", 503);
   let body: Record<string, unknown>;
   try { body = (await req.json()) as Record<string, unknown>; }
   catch { return bad("Invalid request body"); }
@@ -132,7 +134,10 @@ export async function POST(req: Request) {
         discount_cents = r.discount_cents;
         points_redeemed = r.points;
       }
-    } catch (err) { console.error("[app/checkout] points check failed:", err); }
+    } catch (err) {
+      console.error("[app/checkout] points check failed:", err);
+      return bad("Your points could not be checked. Please try again, or turn off Use my points.", 500);
+    }
   }
   const customer_delivery_cents = customerDeliveryCents(delivery_fee_cents, delivery_markup_cents, free_delivery);
   const totals = computeTotals(lines, customer_delivery_cents, tip_cents, discount_cents, service_fee_cents);
@@ -182,7 +187,13 @@ export async function POST(req: Request) {
   const due_cents = totals.total_cents - gift_cents;
   if (points_redeemed > 0 && customerUser) {
     try { await redeemPointsForOrder(customerUser.id, orderId, points_redeemed); }
-    catch (err) { console.error("[app/checkout] points redeem failed:", err); }
+    catch (err) {
+      // Discount already in total — abort before payment rather
+      // than give it away without deducting points.
+      console.error("[app/checkout] points redeem failed:", err);
+      if (gift_cents > 0) await restoreGiftForOrder(orderId).catch(() => {});
+      return bad("Your points could not be applied. Please try again, or turn off Use my points.", 500);
+    }
   }
   if (customerUser?.id && fulfillment === "delivery" && delivery_address) {
     await supabase.from("profiles").update({ default_address: delivery_address }).eq("id", customerUser.id)
@@ -206,7 +217,11 @@ export async function POST(req: Request) {
   }
   if (stripeTestMode()) return NextResponse.json({ test_mode: true, ...summary });
   const publishable = stripePublishableKey();
-  if (!publishable) return bad("Card payment is not configured for the app yet. Please order on denverhalal.com or call us.", 503);
+  if (!publishable) {
+    if (gift_cents > 0) await restoreGiftForOrder(orderId).catch(() => {});
+    await refundPointsForOrder(orderId).catch(() => {});
+    return bad("Card payment is not configured for the app yet. Please order on denverhalal.com or call us.", 503);
+  }
   try {
     const intent = await getStripe().paymentIntents.create({
       amount: due_cents, currency: "usd",
@@ -218,6 +233,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ...summary, client_secret: intent.client_secret, publishable_key: publishable });
   } catch (err) {
     if (gift_cents > 0) await restoreGiftForOrder(orderId);
+    await refundPointsForOrder(orderId).catch(() => {});
     console.error("[app/checkout] PaymentIntent failed:", err);
     return bad("Payment could not be started. Please try again.", 502);
   }
