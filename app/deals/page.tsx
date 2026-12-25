@@ -7,8 +7,14 @@ import { formatCents } from "@/lib/menu";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Deals — Madinah Bakery & Kabob",
-  description: "Current deals and promotions at Madinah Bakery & Kabob, Aurora, CO.",
+  title: "Deals — Madinah Market",
+  description: "Current deals and promotions at Madinah Market, Aurora, CO.",
+  openGraph: {
+    title: "Deals — Madinah Market",
+    description: "Current deals and promotions at Madinah Market, Aurora, CO — platters from $11.99.",
+    url: "https://www.denverhalal.com/deals",
+    images: ["/logo.png"],
+  },
 };
 
 export default async function DealsPage() {
@@ -26,7 +32,7 @@ export default async function DealsPage() {
         <div className="panel">
           <p>
             No special deals right now — but our everyday prices are hard to beat:
-            platters from $11.75 and sandwiches from $8.99.
+            platters from $11.99 and sandwiches from $8.99.
           </p>
           <p>
             <Link href="/menu">Browse the full menu →</Link>
@@ -56,7 +62,9 @@ export default async function DealsPage() {
         })
       )}
       <p className="home-more">
-        ⭐ Signed-in customers also earn loyalty points on every paid order —{" "}
+        ⭐ Signed-in customers also earn loyalty points on every paid order
+        (50 points = $2.00 off once you spend $100 in a month; points expire
+        after 12 months) —{" "}
         <Link href="/rewards">see how Rewards work →</Link>
       </p>
     </main>
