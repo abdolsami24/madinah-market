@@ -8,6 +8,7 @@ import {
   HERO_VIDEO_ID,
 } from "@/lib/admin";
 import { formatCents, type MenuItem } from "@/lib/menu";
+import { stripeTestMode } from "@/lib/stripe";
 import {
   pickupWindows,
   deliveryWindows,
@@ -19,6 +20,19 @@ import {
 // favorites, Popular right now, Explore the menu, a rewards band and
 // Visit us — all on the warm cream canvas.
 export const dynamic = "force-dynamic";
+
+export const metadata = {
+  title: "Madinah Market — Halal Kabobs in Aurora, CO",
+  description:
+    "Madinah Market — Aurora, Colorado · 100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online. 3126 S Parker Rd, Aurora, CO. Call 720-763-0786.",
+  openGraph: {
+    title: "Madinah Market — Halal Kabobs in Aurora, CO",
+    description:
+      "100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online.",
+    url: "https://www.denverhalal.com",
+    images: ["/logo.png"],
+  },
+};
 
 // Hand-picked sections (ids from lib/menu.ts).
 const GUEST_FAVORITES = ["kobideh-kabob", "lamb-gyro-rice", "chicken-shawarma-sandwich", "falafel-platter"];
@@ -34,7 +48,7 @@ export default async function HomePage() {
   const byId = Object.fromEntries(menu.items.map((m) => [m.id, m]));
   const pickupWins = pickupWindows(hours);
   const deliveryWins = deliveryWindows(hours);
-  const testMode = !process.env.STRIPE_SECRET_KEY;
+  const testMode = stripeTestMode();
   // Hero media: an optional custom hero photo / hero video (Admin →
   // Operations, kept in dish_photos under reserved ids) wins; until the
   // owner uploads one, the hero shows the house signature (Sultani),
@@ -218,7 +232,7 @@ export default async function HomePage() {
             <Link href="/rewards" className="how-card">
               <span className="how-icon">⭐</span>
               <strong>Rewards</strong>
-              <span className="how-desc">Earn 1 point per $2 on paid orders — 50 points = $2.00 off.</span>
+              <span className="how-desc">Earn 1 point per $2 on paid orders — 50 points = $2.00 off once you spend $100 in a month. Points expire after 12 months.</span>
               <span className="how-link">See rewards →</span>
             </Link>
           </div>
@@ -265,7 +279,9 @@ export default async function HomePage() {
               <h2>Earn 1 point for every $2 you spend</h2>
               <p>
                 Trade points for money off your next order — 50 points = $2.00
-                off. Sign in and your points add up on every paid order.
+                off. Points unlock for spending in any month you spend $100 on
+                paid orders, and expire 12 months after you earn them. Sign in
+                and your points add up on every paid order.
               </p>
             </div>
             <Link href="/account" className="btn-accent">
