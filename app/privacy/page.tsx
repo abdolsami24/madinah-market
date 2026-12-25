@@ -1,7 +1,18 @@
 // Privacy policy for Madinah Market. Required by Google
 // for the "Sign in with Google" consent screen, and linked from the site.
 
-export const metadata = { title: "Privacy Policy — Madinah Market" };
+export const metadata = {
+  title: "Privacy Policy — Madinah Market",
+  description:
+    "How Madinah Market in Aurora, CO collects and uses order, account, gift-card and optional SMS information. We do not sell personal information.",
+  openGraph: {
+    title: "Privacy Policy — Madinah Market",
+    description:
+      "What information Madinah Market collects when you order, and how it is used.",
+    url: "https://www.denverhalal.com/privacy",
+    images: ["/logo.png"],
+  },
+};
 
 export default function PrivacyPage() {
   return (
@@ -18,7 +29,7 @@ export default function PrivacyPage() {
       </p>
       <h1>Privacy Policy — Madinah Market</h1>
       <p>
-        <em>Last updated: November 24, 2026</em>
+        <em>Last updated: December 24, 2026</em>
       </p>
       <p>
         Madinah Market ("we", "us") operates this website for
@@ -42,6 +53,12 @@ export default function PrivacyPage() {
           <strong>Payment information:</strong> card payments are processed
           by Stripe. We do not see or store your full card number.
         </li>
+        <li>
+          <strong>Gift-card information:</strong> if you buy an eGift card,
+          we store your name and email, the recipient&apos;s name and
+          email, your optional message, the amount and balance, and the
+          delivery date you choose.
+        </li>
       </ul>
 
       <h2>How we use your information</h2>
@@ -57,17 +74,23 @@ export default function PrivacyPage() {
         </li>
         <li>
           For delivery orders, your address and phone number are shared
-          with our delivery partner (Shipday) only so the driver can reach
-          you.
+          with our delivery partner only so the driver can reach you.
+        </li>
+        <li>
+          Gift-card recipient information (name, email and message) is
+          used only to deliver the gift card by email and to send
+          balance/used notices about that card — never for marketing.
         </li>
       </ul>
 
       <h2>Text messages (SMS)</h2>
       <p>
-        At checkout you may <strong>optionally</strong> agree to receive
+        At checkout you may tick the <strong>optional</strong> SMS
+        checkbox (&ldquo;Text me updates about my order&rdquo;) to receive
         text messages about your order — for example an order
         confirmation, a ready-for-pickup notice, and delivery status
-        updates. Agreeing is never required:{" "}
+        updates. Providing your phone number by itself does not enroll
+        you, and agreeing is never required:{" "}
         <strong>consent is not a condition of purchase</strong>, and you
         can place an order without agreeing to texts.
       </p>
