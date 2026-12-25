@@ -21,6 +21,9 @@ import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
+import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
+import { markOrderPaid } from "@/lib/orders";
+import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +74,8 @@ export async function POST(req: Request) {
   const unavailable = await getUnavailableIds();
   const soldOut = lines.find((l) => unavailable.has(l.id));
   if (soldOut) return bad(`${soldOut.name} just sold out — please remove it from your bag.`);
+  // Free-soda promo: server-added, $50+ pickup / $100+ delivery.
+  lines = applyFreeSodaPromo(lines, fulfillment);
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
   const feeSettings = await getFeeSettings();
   const service_fee_cents = computeServiceFeeCents(subtotal, feeSettings.service_fee);
@@ -131,7 +136,14 @@ export async function POST(req: Request) {
   }
   const customer_delivery_cents = customerDeliveryCents(delivery_fee_cents, delivery_markup_cents, free_delivery);
   const totals = computeTotals(lines, customer_delivery_cents, tip_cents, discount_cents, service_fee_cents);
-  if (totals.total_cents < 50) return bad("Order total is too small to pay by card.");
+  const giftCode = normalizeCode(body.gift_card_code);
+  let giftBalance = 0;
+  if (giftCode) {
+    const bal = await checkGiftBalance(giftCode);
+    if (!bal || bal.status !== "active" || bal.balance_cents <= 0) return bad("Gift card code is not valid or has no balance.");
+    giftBalance = bal.balance_cents;
+  }
+  if (totals.total_cents < 50 && giftBalance < totals.total_cents) return bad("Order total is too small to pay by card.");
 
   const supabase = getServiceClient();
   const baseRow = {
@@ -160,6 +172,14 @@ export async function POST(req: Request) {
     return bad("Could not create the order. Please try again.", 500);
   }
   const orderId = order.id as number;
+  let gift_cents = 0;
+  if (giftCode) {
+    const want = giftBalance >= totals.total_cents ? totals.total_cents : Math.min(giftBalance, totals.total_cents - 50);
+    try { gift_cents = await redeemGiftForOrder(giftCode, Math.max(want,0), orderId); }
+    catch (err) { return bad(err instanceof Error ? err.message : "Gift card failed"); }
+    if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
+  }
+  const due_cents = totals.total_cents - gift_cents;
   if (points_redeemed > 0 && customerUser) {
     try { await redeemPointsForOrder(customerUser.id, orderId, points_redeemed); }
     catch (err) { console.error("[app/checkout] points redeem failed:", err); }
@@ -178,14 +198,18 @@ export async function POST(req: Request) {
     subtotal_cents: totals.subtotal_cents, tax_cents: totals.tax_cents,
     delivery_cents: customer_delivery_cents, tip_cents: totals.tip_cents,
     discount_cents: totals.discount_cents, points_redeemed,
-    points_to_earn: customerUser ? Math.floor(totals.total_cents / EARN_CENTS_PER_POINT) : 0,
+    points_to_earn: customerUser ? Math.floor(totals.total_cents / EARN_CENTS_PER_POINT) : 0, gift_card_cents: gift_cents, due_cents, free_soda: hasFreeSoda(lines),
   };
+  if (gift_cents > 0 && due_cents === 0) {
+    await markOrderPaid(orderId, "paid");
+    return NextResponse.json({ paid: true, ...summary });
+  }
   if (stripeTestMode()) return NextResponse.json({ test_mode: true, ...summary });
   const publishable = stripePublishableKey();
   if (!publishable) return bad("Card payment is not configured for the app yet. Please order on denverhalal.com or call us.", 503);
   try {
     const intent = await getStripe().paymentIntents.create({
-      amount: totals.total_cents, currency: "usd",
+      amount: due_cents, currency: "usd",
       automatic_payment_methods: { enabled: true },
       metadata: { order_id: String(orderId), source: "ios_app" },
       description: `Madinah Market order #${orderId}`,
@@ -193,6 +217,7 @@ export async function POST(req: Request) {
     await supabase.from("orders").update({ stripe_session_id: intent.id }).eq("id", orderId);
     return NextResponse.json({ ...summary, client_secret: intent.client_secret, publishable_key: publishable });
   } catch (err) {
+    if (gift_cents > 0) await restoreGiftForOrder(orderId);
     console.error("[app/checkout] PaymentIntent failed:", err);
     return bad("Payment could not be started. Please try again.", 502);
   }
