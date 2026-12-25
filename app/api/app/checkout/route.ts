@@ -212,7 +212,15 @@ export async function POST(req: Request) {
     points_to_earn: customerUser ? Math.floor(totals.total_cents / EARN_CENTS_PER_POINT) : 0, gift_card_cents: gift_cents, due_cents, free_soda: hasFreeSoda(lines),
   };
   if (gift_cents > 0 && due_cents === 0) {
-    await markOrderPaid(orderId, "paid");
+    try {
+      await markOrderPaid(orderId, "paid");
+    } catch (err) {
+      // Never strand the gift reservation + points on a failed flip.
+      console.error("[app/checkout] gift-paid finalize failed:", err);
+      await restoreGiftForOrder(orderId).catch(() => {});
+      await refundPointsForOrder(orderId).catch(() => {});
+      return bad("Payment could not be completed. Please try again.", 502);
+    }
     return NextResponse.json({ paid: true, ...summary });
   }
   if (stripeTestMode()) return NextResponse.json({ test_mode: true, ...summary });
@@ -229,7 +237,15 @@ export async function POST(req: Request) {
       metadata: { order_id: String(orderId), source: "ios_app" },
       description: `Madinah Market order #${orderId}`,
     });
-    await supabase.from("orders").update({ stripe_session_id: intent.id }).eq("id", orderId);
+    const { error: linkErr } = await supabase.from("orders").update({ stripe_session_id: intent.id }).eq("id", orderId);
+    if (linkErr) {
+      // The PI link stops stale-restore freeing gift/points holds
+      // while this intent is still payable. Without it, cancel the
+      // intent and let the catch below release the holds.
+      console.error("[app/checkout] PaymentIntent link failed:", linkErr);
+      await getStripe().paymentIntents.cancel(intent.id).catch(() => {});
+      throw new Error("Could not link payment intent");
+    }
     return NextResponse.json({ ...summary, client_secret: intent.client_secret, publishable_key: publishable });
   } catch (err) {
     if (gift_cents > 0) await restoreGiftForOrder(orderId);
