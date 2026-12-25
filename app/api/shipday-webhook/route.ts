@@ -19,9 +19,9 @@
 // header named "token" when one is configured in their dashboard;
 // the legacy "x-shipday-token" header and a ?token= query are also
 // accepted. A mismatch is a closed 401 rejection. When the token is
-// NOT set, payloads are still processed (the lookup keys are
-// Shipday's own order id / our order number) — setting the token is
-// recommended; see the update README.
+// NOT set, production REJECTS payloads (fail closed — set
+// SHIPDAY_WEBHOOK_TOKEN in Vercel and the same token in Shipday's
+// dashboard); only development processes them unverified.
 //
 // The route ALWAYS answers 200 once a payload was understood or
 // safely ignored, so Shipday does not retry storms; it never throws.
@@ -43,7 +43,7 @@ function safeEqual(a: string, b: string): boolean {
 
 function tokenOk(req: Request): boolean {
   const expected = (process.env.SHIPDAY_WEBHOOK_TOKEN ?? "").trim();
-  if (!expected) return true; // no token configured — see header note
+  if (!expected) return process.env.NODE_ENV !== "production";
   const url = new URL(req.url);
   const provided =
     req.headers.get("token") ??
