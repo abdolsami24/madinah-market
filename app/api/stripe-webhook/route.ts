@@ -27,7 +27,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.async_payment_succeeded"
+  ) {
     const session = event.data.object as Stripe.Checkout.Session;
     try {
       if (session.metadata?.gift_card_id) {
@@ -35,7 +38,10 @@ export async function POST(req: Request) {
           await activateGiftCard(session.metadata.gift_card_id);
         return NextResponse.json({ received: true });
       }
-      // Async/delayed methods: completed != paid. Wait for paid event.
+      // Async/delayed methods: completed != paid. The money lands
+      // later via async_payment_succeeded (handled here) — without
+      // it a paid async order/gift card would never finalize, and
+      // its gift/points holds could be released under it.
       if (session.payment_status !== "paid") return NextResponse.json({ received: true });
       let orderId = Number(session.metadata?.order_id ?? 0);
       if (!orderId) {
@@ -48,11 +54,47 @@ export async function POST(req: Request) {
           .maybeSingle();
         orderId = Number(data?.id ?? 0);
       }
-      if (orderId) await markOrderPaid(orderId, "paid");
+      if (orderId) {
+        // Amount check (re-audit 2026-12-24): metadata alone must
+        // never mark an order paid — the session must have collected
+        // exactly the order total minus any gift-card tender.
+        const supabase = getServiceClient();
+        let { data: ord } = await supabase
+          .from("orders")
+          .select("total_cents, gift_card_cents")
+          .eq("id", orderId)
+          .maybeSingle();
+        if (!ord) {
+          // gift_card_cents not migrated yet: no gift tender can
+          // exist, so the full total is the amount due.
+          ({ data: ord } = await supabase
+            .from("orders")
+            .select("total_cents")
+            .eq("id", orderId)
+            .maybeSingle());
+        }
+        const due =
+          ord == null
+            ? null
+            : (ord.total_cents as number) -
+              Number((ord as { gift_card_cents?: number }).gift_card_cents ?? 0);
+        if (due === null || session.amount_total !== due || session.currency !== "usd") {
+          console.error(
+            "[stripe-webhook] session amount mismatch — NOT marking paid:",
+            { orderId, amount_total: session.amount_total, due }
+          );
+        } else {
+          await markOrderPaid(orderId, "paid");
+        }
+      }
     } catch (err) {
       console.error("[stripe-webhook] order update failed:", err);
-      // Still answer 200 so Stripe does not retry forever on a data problem;
-      // the failure is logged for the owner to investigate.
+      // Answer 500 so Stripe RETRIES: the customer has paid, and a
+      // swallowed failure leaves a paid order unpaid forever (no
+      // kitchen, no gift apply, points held). markOrderPaid and
+      // activateGiftCard are idempotent, so retries are safe;
+      // Stripe stops retrying on its own schedule.
+      return NextResponse.json({ error: "Order update failed" }, { status: 500 });
     }
   }
   if (event.type === "checkout.session.expired") {
@@ -89,9 +131,47 @@ export async function POST(req: Request) {
     const intent = event.data.object as Stripe.PaymentIntent;
     try {
       const orderId = Number(intent.metadata?.order_id ?? 0);
-      if (orderId) await markOrderPaid(orderId, "paid");
+      if (orderId) {
+        // Same amount check as checkout.session.completed and as
+        // /api/app/confirm: a succeeded intent for the wrong amount
+        // (or currency) never marks the order paid.
+        const supabase = getServiceClient();
+        let { data: ord } = await supabase
+          .from("orders")
+          .select("total_cents, gift_card_cents")
+          .eq("id", orderId)
+          .maybeSingle();
+        if (!ord) {
+          // gift_card_cents not migrated yet: no gift tender can
+          // exist, so the full total is the amount due.
+          ({ data: ord } = await supabase
+            .from("orders")
+            .select("total_cents")
+            .eq("id", orderId)
+            .maybeSingle());
+        }
+        const due =
+          ord == null
+            ? null
+            : (ord.total_cents as number) -
+              Number((ord as { gift_card_cents?: number }).gift_card_cents ?? 0);
+        if (
+          due === null ||
+          intent.amount_received !== due ||
+          intent.currency !== "usd"
+        ) {
+          console.error(
+            "[stripe-webhook] intent amount mismatch — NOT marking paid:",
+            { orderId, amount_received: intent.amount_received, due }
+          );
+        } else {
+          await markOrderPaid(orderId, "paid");
+        }
+      }
     } catch (err) {
       console.error("[stripe-webhook] payment_intent order update failed:", err);
+      // 500 = Stripe retries (idempotent); see session handler above.
+      return NextResponse.json({ error: "Order update failed" }, { status: 500 });
     }
   }
   return NextResponse.json({ received: true });
