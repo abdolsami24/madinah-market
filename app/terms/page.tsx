@@ -2,7 +2,18 @@
 // including the SMS (text message) order-update program terms
 // required for A2P 10DLC registration. Linked from the site footer flow.
 
-export const metadata = { title: "Terms & Conditions — Madinah Market" };
+export const metadata = {
+  title: "Terms & Conditions — Madinah Market",
+  description:
+    "Terms for ordering from Madinah Market in Aurora, CO: orders and payment, optional SMS order updates, loyalty points, gift cards and free delivery.",
+  openGraph: {
+    title: "Terms & Conditions — Madinah Market",
+    description:
+      "Ordering terms for Madinah Market, Aurora, CO — payment, optional text updates, rewards and gift cards.",
+    url: "https://www.denverhalal.com/terms",
+    images: ["/logo.png"],
+  },
+};
 
 export default function TermsPage() {
   return (
@@ -19,7 +30,7 @@ export default function TermsPage() {
       </p>
       <h1>Terms &amp; Conditions — Madinah Market</h1>
       <p>
-        <em>Last updated: November 18, 2026</em>
+        <em>Last updated: December 24, 2026</em>
       </p>
       <p>
         Madinah Market ("we", "us") operates this website for online food
@@ -55,10 +66,16 @@ export default function TermsPage() {
           <strong>Program name:</strong> Madinah Market order updates.
         </li>
         <li>
-          <strong>What we send:</strong> when you provide your mobile phone
-          number at checkout, we send text messages about your own order
-          only — for example an order confirmation, a ready-for-pickup
-          notice, and delivery status updates. We do not send marketing or
+          <strong>Optional checkbox:</strong> we send text messages only if
+          you tick the <strong>optional</strong> SMS checkbox at checkout
+          (&ldquo;Text me updates about my order&rdquo;). Providing your
+          phone number by itself does not enroll you, and consent is not a
+          condition of purchase — you can order without agreeing to texts.
+        </li>
+        <li>
+          <strong>What we send:</strong> messages about your own order only
+          — for example an order confirmation, a ready-for-pickup notice,
+          and delivery status updates. We do not send marketing or
           promotional text messages under this program.
         </li>
         <li>
@@ -76,8 +93,6 @@ export default function TermsPage() {
           or call us at 720-763-0786.
         </li>
         <li>
-          Providing a phone number is not a condition of purchase — you may
-          order without text updates by asking us in store or by phone.
           Mobile carriers are not liable for delayed or undelivered
           messages.
         </li>
@@ -85,10 +100,59 @@ export default function TermsPage() {
 
       <h2>Loyalty points</h2>
       <p>
-        If you order while signed in, you earn 1 point for every $2 paid.
-        50 points can be redeemed for $2.00 off a future order. Points have
-        no cash value and may be adjusted if an order is cancelled or
-        refunded.
+        If you order while signed in, you earn 1 point for every $2 paid on
+        paid orders, from your very first order. 50 points can be redeemed
+        for $2.00 off a future order, in whole 50-point blocks.
+      </p>
+      <ul>
+        <li>
+          <strong>$100 monthly unlock:</strong> points can be spent only in
+          a calendar month (Denver time) in which your paid orders have
+          already reached $100. Points collect before that, and each new
+          month starts locked again until that month&apos;s paid orders
+          reach $100.
+        </li>
+        <li>
+          <strong>12-month expiry:</strong> points expire 12 months after
+          the day they are earned.
+        </li>
+        <li>
+          Points have no cash value, cannot be transferred, and may be
+          adjusted if an order is cancelled or refunded.
+        </li>
+      </ul>
+
+      <h2>Gift cards</h2>
+      <ul>
+        <li>
+          eGift cards are delivered by email to the recipient you name and
+          can be used at checkout on this website (www.denverhalal.com) and
+          at our in-store kiosk. Gift-card code entry in our mobile app is
+          coming soon; until it launches, please use the website or kiosk.
+        </li>
+        <li>
+          Gift cards have no expiry date and no fees; any unused balance
+          stays on the card until it is spent.
+        </li>
+        <li>
+          Gift cards are for food and drink at Madinah Market and are not
+          redeemable for cash — except that, as Colorado law provides, a
+          remaining balance of $5.00 or less will be paid in cash on
+          request.
+        </li>
+        <li>
+          Treat your gift-card code like cash: anyone with the code can
+          spend it. If you lose a code, contact us and we will help if we
+          can identify the card.
+        </li>
+      </ul>
+
+      <h2>Free delivery</h2>
+      <p>
+        When our free-delivery promotion is on, delivery orders whose food
+        subtotal reaches $79.99 are delivered free. The threshold and
+        whether the promotion applies to your order are shown at checkout
+        before you pay.
       </p>
 
       <h2>Contact</h2>
