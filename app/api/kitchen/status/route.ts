@@ -51,7 +51,7 @@ export async function POST(req: Request) {
   // status to guarantee the text goes out exactly once.
   const { data: prev } = await supabase
     .from("orders")
-    .select("id, customer_phone, fulfillment, kitchen_status")
+    .select("id, customer_phone, fulfillment, kitchen_status, sms_consent, monthly_key, monthly_number")
     .eq("id", orderId)
     .maybeSingle();
   const { error } = await supabase
