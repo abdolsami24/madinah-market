@@ -5,7 +5,7 @@ create table if not exists public.gift_cards (
   code text not null unique,
   design text not null default 'madinah-food',
   amount_cents integer not null check (amount_cents between 500 and 50000),
-  balance_cents integer not null check (balance_cents >= 0),
+  balance_cents integer not null check (balance_cents >= 0 and balance_cents <= amount_cents),
   status text not null default 'pending' check (status in ('pending','active','deactivated')),
   from_name text not null, from_email text not null,
   to_name text not null, to_email text not null,
@@ -41,7 +41,8 @@ returns table(applied_cents integer, balance_cents integer) language plpgsql sec
 declare card public.gift_cards; applied integer;
 begin
   select * into card from public.gift_cards gc where gc.code = upper(trim(p_code)) for update;
-  if not found or card.status <> 'active' or card.balance_cents <= 0 or p_amount <= 0 then
+  if not found or card.status <> 'active' or card.balance_cents <= 0 or p_amount <= 0
+     or card.delivery_date > (now() at time zone 'America/Denver')::date then
     return query select 0, coalesce(card.balance_cents,0); return;
   end if;
   if exists (select 1 from public.gift_card_redemptions r where r.order_id = p_order_id and r.status <> 'restored') then
