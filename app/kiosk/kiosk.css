@@ -1420,3 +1420,63 @@
   color: var(--stage-dark);
 }
 
+
+/* "Complete your meal" upsell row (Sami, 2026-12-24) — kiosk bag,
+   big touch targets, same quiet row as the website. */
+.kiosk-bag .complete-meal { margin-top: 22px; }
+.kiosk-bag .complete-meal-title {
+  margin: 0 0 12px;
+  font-size: 22px;
+  font-weight: 800;
+}
+.kiosk-bag .complete-meal-row {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.kiosk-bag .complete-meal-item {
+  flex: 0 0 168px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 14px 10px;
+  text-align: center;
+}
+.kiosk-bag .complete-meal-item img {
+  width: 104px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.kiosk-bag .complete-meal-name { font-size: 19px; font-weight: 700; line-height: 1.2; }
+.kiosk-bag .complete-meal-price { font-size: 18px; color: var(--muted); }
+.kiosk-bag .complete-meal-add {
+  margin-top: 4px;
+  border: 2px solid var(--terra, #B85C38);
+  background: var(--surface);
+  color: var(--terra, #B85C38);
+  border-radius: 999px;
+  padding: 10px 26px;
+  font: inherit;
+  font-size: 19px;
+  font-weight: 800;
+  cursor: pointer;
+  min-height: 52px;
+}
+
+/* "$50 pickup = 2 FREE can soda" banner — kiosk bag, big text. */
+.kiosk-bag .free-soda-promo {
+  margin-top: 22px;
+  padding: 16px 20px;
+  border: 2px dashed var(--terra, #B85C38);
+  border-radius: 16px;
+  font-size: 21px;
+  line-height: 1.3;
+}
+.kiosk-bag .free-soda-promo.quiet { border-style: solid; }
+.kiosk-bag .free-soda-promo-bar { height: 12px; margin-top: 12px; }
