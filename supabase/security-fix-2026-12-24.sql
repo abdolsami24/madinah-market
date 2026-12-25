@@ -64,3 +64,114 @@ grant select on table public.orders to authenticated;
 -- with qual = is_staff_or_kitchen().
 -- select policyname, roles, cmd, qual from pg_policies
 -- where schemaname = 'public' and tablename = 'orders';
+
+-- ============================================================================
+-- RE-AUDIT EXTENSION (2026-12-24, slice C): the fix above closed
+-- orders/profiles only. Every other table the server touches was
+-- relying on "RLS on + no policies" from its own schema file — true
+-- if each file ran, unverifiable from the repo (pwa_installs has no
+-- schema file at all), and Supabase's default grants give anon /
+-- authenticated table privileges that only RLS holds back. This
+-- section makes the whole public schema fail closed in one run:
+-- RLS on, every policy except the staff orders read dropped, and
+-- direct anon/authenticated grants revoked. Server routes use the
+-- service-role key and are unaffected; the kitchen realtime feed
+-- keeps its policy-filtered SELECT on orders.
+-- ============================================================================
+
+do $$
+declare
+  t text;
+  pol record;
+  sensitive text[] := array[
+    'profiles', 'points_ledger', 'gift_cards', 'gift_card_redemptions',
+    'delivery_quotes', 'admin_audit', 'site_settings',
+    'dish_availability', 'promotions', 'dish_photos',
+    'menu_categories', 'menu_items', 'pwa_installs'
+  ];
+begin
+  for pol in
+    select policyname, tablename from pg_policies
+    where schemaname = 'public'
+      and (tablename = any (sensitive) or tablename = 'orders')
+      and not (tablename = 'orders' and policyname = 'staff can read orders')
+  loop
+    execute format('drop policy if exists %I on public.%I',
+                   pol.policyname, pol.tablename);
+  end loop;
+
+  foreach t in array sensitive loop
+    if to_regclass('public.' || t) is not null then
+      execute format('alter table public.%I enable row level security', t);
+      execute format('revoke all on table public.%I from anon, authenticated', t);
+      execute format('grant all on table public.%I to service_role', t);
+    end if;
+  end loop;
+end $$;
+
+-- Future tables created in the SQL editor must not silently regain
+-- Supabase's default anon/authenticated grants.
+alter default privileges in schema public
+  revoke all on tables from anon, authenticated;
+
+-- Gift-card SECURITY DEFINER functions: pin search_path (they were
+-- created without one) and re-assert service-role-only execution.
+do $$
+begin
+  begin
+    alter function public.redeem_gift_card(text, integer, bigint)
+      set search_path = public;
+    alter function public.restore_gift_card_for_order(bigint)
+      set search_path = public;
+    alter function public.apply_gift_card_for_order(bigint)
+      set search_path = public;
+    revoke all on function public.redeem_gift_card(text, integer, bigint)
+      from public, anon, authenticated;
+    revoke all on function public.restore_gift_card_for_order(bigint)
+      from public, anon, authenticated;
+    revoke all on function public.apply_gift_card_for_order(bigint)
+      from public, anon, authenticated;
+    grant execute on function public.redeem_gift_card(text, integer, bigint)
+      to service_role;
+    grant execute on function public.restore_gift_card_for_order(bigint)
+      to service_role;
+    grant execute on function public.apply_gift_card_for_order(bigint)
+      to service_role;
+  exception when undefined_function then
+    null; -- gift-card-schema.sql not run yet; it revokes on creation
+  end;
+end $$;
+
+-- Account deletion: orders.user_id was created with no ON DELETE
+-- action, so deleting an auth user who had ever ordered signed-in
+-- failed on the FK (and the app route had already deleted the
+-- profile). Order history must survive with user_id cleared.
+do $$
+declare c text;
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'orders'
+      and column_name = 'user_id'
+  ) then
+    for c in
+      select con.conname from pg_constraint con
+      where con.conrelid = 'public.orders'::regclass
+        and con.contype = 'f'
+        and pg_get_constraintdef(con.oid) like '%user_id%auth.users%'
+    loop
+      execute format('alter table public.orders drop constraint %I', c);
+    end loop;
+    alter table public.orders
+      add constraint orders_user_id_fkey
+      foreign key (user_id) references auth.users(id) on delete set null;
+  end if;
+end $$;
+
+-- Kiosk PIN lockout columns (also in kiosk-pin-schema.sql; repeated
+-- here so this one file is the complete re-audit migration).
+alter table public.profiles
+  add column if not exists kiosk_pin_failed_attempts integer not null default 0,
+  add column if not exists kiosk_pin_locked_until timestamptz;
+
+notify pgrst, 'reload schema';

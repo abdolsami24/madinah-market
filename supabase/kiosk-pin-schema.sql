@@ -10,3 +10,11 @@
 alter table public.profiles
   add column if not exists kiosk_pin_hash text,
   add column if not exists kiosk_pin_salt text;
+
+-- RE-AUDIT 2026-12-24: server-side PIN lockout. The pending-token
+-- attempt counter alone was resettable by simply re-checking-in
+-- (fresh token, att=0), so a 4-digit PIN was brute-forceable online.
+-- verify-pin increments these; 5 failures lock the PIN for 15 min.
+alter table public.profiles
+  add column if not exists kiosk_pin_failed_attempts integer not null default 0,
+  add column if not exists kiosk_pin_locked_until timestamptz;

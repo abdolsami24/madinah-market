@@ -28,6 +28,11 @@ create index if not exists orders_user_id_idx
 -- this (customers signing up on the website) default to 'customer' and
 -- can never open the kitchen. Do not re-run this file once customers
 -- exist without profiles: they would be inserted as staff.
+-- RE-AUDIT 2026-12-24: bootstrap ONLY when profiles is completely
+-- empty. The unguarded insert promoted every profile-less account
+-- (e.g. customers who signed up but never opened /account) to
+-- 'staff' if this file was ever re-run after customers existed.
 insert into public.profiles (id, role)
   select id, 'staff' from auth.users
+  where not exists (select 1 from public.profiles)
   on conflict (id) do nothing;
