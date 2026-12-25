@@ -66,7 +66,8 @@ export async function POST(req: Request) {
     // Nothing on screen — clearing an empty screen is a no-op success.
     return NextResponse.json({ ok: true, cleared: 0 });
   }
-  const startOfDay = new Date(Date.now() - 24*60*60*1000);
+  const startIso = new Date(Date.now() - 24*60*60*1000).toISOString();
+  const nowIso = new Date().toISOString();
   const supabase = getServiceClient();
   const { data, error } = await supabase
     .from("orders")
@@ -76,7 +77,15 @@ export async function POST(req: Request) {
     // stamp it 'cleared' before payment, and it would then land in
     // Completed (never auto-completing / texting) once paid.
     .in("payment_status", ["paid", "test_paid"])
-    .gte("created_at", startOfDay.toISOString())
+    // Same window as the feed (created in 24h OR scheduled in/after
+    // that window): a tomorrow order created yesterday must still be
+    // clearable from Ready on its pickup day.
+    .or(`created_at.gte.${startIso},scheduled_for.gte.${startIso}`)
+    // NEVER clear a future scheduled order (clear-all sends every
+    // feed id, including tomorrow's pickups): 'cleared' is terminal,
+    // so it would disappear before its day and never auto-complete
+    // or text the customer. It simply stays on the board.
+    .or(`scheduled_for.is.null,scheduled_for.lte.${nowIso}`)
     .neq("kitchen_status", "cancelled")
     .neq("kitchen_status", "cleared")
     .select("id");

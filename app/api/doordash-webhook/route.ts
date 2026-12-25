@@ -120,8 +120,15 @@ export async function POST(req: Request) {
       .replace(/[\s-]+/g, "_");
     status = EVENT_TO_STATUS[eventName] ?? "";
   }
+  let applied = false;
   if (status) {
-    await applyDeliveryStatusByExternalId(externalId, status);
+    try {
+      applied = await applyDeliveryStatusByExternalId(externalId, status);
+    } catch (err) {
+      // 500 = DoorDash retries; a swallowed failure loses the status.
+      console.error("[doordash-webhook] apply failed:", err);
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
   }
   // DoorDash payloads carry the live-map URL — keep ours fresh so
   // the customer track page and Admin can show it.
@@ -133,13 +140,20 @@ export async function POST(req: Request) {
     try {
       const current = await getDoorDashDelivery(externalId);
       if (current && current.delivery_status !== status) {
-        await applyDeliveryStatusByExternalId(externalId, current.delivery_status);
+        applied = false;
+        applied = await applyDeliveryStatusByExternalId(
+          externalId,
+          current.delivery_status
+        );
       }
       if (current?.tracking_url) {
         await saveTrackingUrlByExternalId(externalId, current.tracking_url);
       }
     } catch (err) {
       console.warn("[doordash-webhook] status re-fetch failed:", err);
+      // Nothing was applied from the payload either — ask DoorDash
+      // to retry rather than dropping the event.
+      if (!applied) return NextResponse.json({ ok: false }, { status: 500 });
     }
   }
   return NextResponse.json({ ok: true });

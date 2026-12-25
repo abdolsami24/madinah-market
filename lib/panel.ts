@@ -81,10 +81,15 @@ export interface PanelOrder {
   } | null;
 }
 
-/** Full order row minus Stripe's internal id (staff never need it). */
+/** Full order row minus internal ids/secrets staff never need. */
 function toPanelOrder(row: Record<string, unknown>): PanelOrder {
   const copy = { ...row };
   delete copy.stripe_session_id;
+  delete copy.square_checkout_id;
+  delete copy.square_payment_id;
+  // The house-driver token is a bearer credential for /d/<token>;
+  // the panel never needs it (the ticket/kitchen QR carries it).
+  delete copy.driver_token;
   return copy as unknown as PanelOrder;
 }
 

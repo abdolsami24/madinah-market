@@ -19,7 +19,7 @@ import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured, verifyKitchenUser } from "@/lib/supabase/server";
 import { reversePointsForCancelledOrder } from "@/lib/points";
 import { smsPickupReady } from "@/lib/sms";
-import { shouldSendReadySms } from "@/lib/kitchenStatus";
+import { isAllowedKitchenTransition, shouldSendReadySms } from "@/lib/kitchenStatus";
 import { logAudit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
@@ -51,21 +51,40 @@ export async function POST(req: Request) {
   // status to guarantee the text goes out exactly once.
   const { data: prev } = await supabase
     .from("orders")
-    .select("id, customer_phone, fulfillment, kitchen_status, sms_consent, monthly_key, monthly_number")
+    .select("id, customer_phone, fulfillment, kitchen_status, payment_status, scheduled_for, sms_consent, monthly_key, monthly_number")
     .eq("id", orderId)
     .maybeSingle();
   if (!prev) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
-  // Cancelled/cleared are terminal here: never resurrect them into
-  // ready/completed (that would text the customer and re-open an
-  // order whose points were already reversed).
-  if (
-    (prev.kitchen_status === "cancelled" || prev.kitchen_status === "cleared") &&
-    status !== prev.kitchen_status
-  ) {
+  // The kitchen feed is paid-only, so this route is too: completing
+  // or cancelling an UNPAID order from the kitchen would text a
+  // customer who never paid (and reverse points never earned).
+  if (prev.payment_status !== "paid" && prev.payment_status !== "test_paid") {
+    return NextResponse.json(
+      { error: "This order has not been paid." },
+      { status: 409 }
+    );
+  }
+  // Terminal states stay terminal and 'ready' may only finish (see
+  // isAllowedKitchenTransition): completed -> accepted -> completed
+  // would re-text "READY" on every cycle.
+  if (!isAllowedKitchenTransition(prev.kitchen_status, status)) {
     return NextResponse.json(
       { error: "This order is already closed." },
+      { status: 409 }
+    );
+  }
+  // Never clear a future scheduled order: 'cleared' is terminal, so
+  // it would vanish from the board before its pickup day and never
+  // auto-complete or text.
+  if (
+    status === "cleared" &&
+    prev.scheduled_for &&
+    new Date(prev.scheduled_for).getTime() > Date.now()
+  ) {
+    return NextResponse.json(
+      { error: "This order is scheduled for later — it cannot be cleared yet." },
       { status: 409 }
     );
   }

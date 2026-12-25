@@ -58,6 +58,7 @@ export interface SquareCheckout {
   status: string; // PENDING | IN_PROGRESS | COMPLETED | CANCELED | CANCEL_REQUESTED | FAILED
   payment_ids: string[];
   reference_id: string | null;
+  amount_cents?: number | null;
 }
 
 export function squareEnvironment(): "sandbox" | "production" {
@@ -127,7 +128,21 @@ export async function saveSquareDeviceId(deviceId: string | null): Promise<void>
  * any error reads as NOT configured, so a broken Square setup can
  * never take the live kiosk down with it.
  */
+/**
+ * Sandbox Square on the production deployment must never take
+ * "payments" that mark real orders paid (a sandbox checkout
+ * completes with test cards and no money). VERCEL_ENV distinguishes
+ * the production deployment from previews, where sandbox is fine.
+ */
+export function squareSandboxInProduction(): boolean {
+  return (
+    process.env.VERCEL_ENV === "production" &&
+    squareEnvironment() !== "production"
+  );
+}
+
 export async function isSquareConfigured(): Promise<boolean> {
+  if (squareSandboxInProduction()) return false;
   if (!squareEnvConfigured() || !supabaseConfigured()) return false;
   const config = await readSquareConfig();
   return Boolean(config.device_id);
@@ -138,7 +153,11 @@ export async function getSquareRuntime(): Promise<{
   configured: boolean;
   deviceId: string | null;
 }> {
-  if (!squareEnvConfigured() || !supabaseConfigured()) {
+  if (
+    squareSandboxInProduction() ||
+    !squareEnvConfigured() ||
+    !supabaseConfigured()
+  ) {
     return { configured: false, deviceId: null };
   }
   const config = await readSquareConfig();
@@ -190,6 +209,7 @@ interface CheckoutResponse {
     status: string;
     payment_ids?: string[];
     reference_id?: string;
+    amount_money?: { amount?: number; currency?: string };
   };
 }
 
@@ -199,6 +219,11 @@ function toCheckout(raw: CheckoutResponse["checkout"]): SquareCheckout {
     status: raw.status,
     payment_ids: raw.payment_ids ?? [],
     reference_id: raw.reference_id ?? null,
+    amount_cents:
+      raw.amount_money?.currency === "USD" &&
+      typeof raw.amount_money.amount === "number"
+        ? raw.amount_money.amount
+        : null,
   };
 }
 
@@ -467,12 +492,26 @@ export async function findOrderForCheckout(
  */
 export async function finalizeSquareOrder(
   orderId: number,
-  paymentId?: string | null
+  paymentId?: string | null,
+  amountCents?: number | null
 ): Promise<boolean> {
   try {
     const order = await getOrder(orderId);
     if (!order) return false;
     if (order.payment_status !== "unpaid") return true; // already final
+    // Amount check (same rule as Stripe): a COMPLETED checkout for
+    // a different amount than this order's due (total minus gift
+    // tender) must never mark it paid.
+    if (
+      typeof amountCents === "number" &&
+      amountCents !==
+        order.total_cents - Number(order.gift_card_cents ?? 0)
+    ) {
+      console.error(
+        `[square] checkout amount ${amountCents} != order ${orderId} due — NOT finalizing.`
+      );
+      return false;
+    }
     if (order.kitchen_status === "cleared") {
       // The kiosk cancelled/timed out a moment before Square
       // reported COMPLETED — the money WAS taken, so the order must
@@ -510,15 +549,21 @@ export async function finalizeSquareOrder(
  * own "never show this again" state (the row stays for Admin and
  * reports). Only ever touches still-unpaid orders.
  */
-export async function clearSquareOrder(orderId: number): Promise<void> {
+export async function clearSquareOrder(orderId: number): Promise<boolean> {
   try {
-    await getServiceClient()
+    const { error } = await getServiceClient()
       .from("orders")
       .update({ kitchen_status: "cleared" })
       .eq("id", orderId)
       .eq("payment_status", "unpaid");
+    if (error) {
+      console.error("[square] clear order failed:", error.message);
+      return false;
+    }
+    return true;
   } catch (err) {
     console.error("[square] clear order failed:", err);
+    return false;
   }
 }
 
@@ -546,6 +591,8 @@ export async function getSquareAdminView(): Promise<{
     location_set,
     environment: squareEnvironment(),
     device_id,
-    configured: Boolean(token_set && location_set && device_id),
+    configured: Boolean(
+      token_set && location_set && device_id && !squareSandboxInProduction()
+    ),
   };
 }

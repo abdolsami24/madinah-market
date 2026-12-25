@@ -86,6 +86,39 @@ export function shouldSendReadySms(
 }
 
 /**
+ * Legal kitchen_status transitions (audit 2026-12-25). The routes used
+ * to accept ANY jump except out of cancelled/cleared, so a completed
+ * order could be flipped back to 'accepted' and completed again —
+ * re-texting the customer "READY" every cycle — or cancelled after
+ * completion, reversing its loyalty points. The UIs only ever post
+ * active -> completed (kitchen tap) and active -> cancelled (admin),
+ * so nothing legitimate is blocked: completed/cancelled/cleared are
+ * terminal, 'ready' may only finish (completed/cancelled/cleared),
+ * and in-progress states may move among themselves or finish.
+ */
+export function isAllowedKitchenTransition(
+  prevStatus: string,
+  nextStatus: string
+): boolean {
+  if (prevStatus === nextStatus) return true;
+  if (
+    prevStatus === "completed" ||
+    prevStatus === "cancelled" ||
+    prevStatus === "cleared"
+  ) {
+    return false;
+  }
+  if (prevStatus === "ready") {
+    return (
+      nextStatus === "completed" ||
+      nextStatus === "cancelled" ||
+      nextStatus === "cleared"
+    );
+  }
+  return true;
+}
+
+/**
  * The one status label the admin panel shows for an order:
  * "Accepted" from payment until the kitchen tap, then "Completed".
  * Legacy in-progress statuses of paid orders all read "Accepted";

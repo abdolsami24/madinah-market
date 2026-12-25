@@ -27,6 +27,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
+  if (process.env.VERCEL_ENV === "production" && !event.livemode) {
+    // A test-mode event must never mark a real order paid or
+    // activate a real gift card. Acknowledge so Stripe stops.
+    console.error("[stripe-webhook] ignoring test-mode event in production:", event.type);
+    return NextResponse.json({ received: true, ignored: "test_mode" });
+  }
+
   if (
     event.type === "checkout.session.completed" ||
     event.type === "checkout.session.async_payment_succeeded"

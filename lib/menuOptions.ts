@@ -86,7 +86,11 @@ export function sanitizeOptionGroups(raw: unknown): OptionGroup[] | undefined {
       const delta = Math.floor(Number(c.price_delta_cents));
       choices.push({
         name: c.name,
-        price_delta_cents: Number.isFinite(delta) ? delta : 0,
+        // Editor saves reject negative prices; a corrupt stored delta
+        // must not become a checkout discount.
+        price_delta_cents: Number.isFinite(delta)
+          ? Math.min(Math.max(delta, 0), 99999)
+          : 0,
         ...(c.hide_price === true ? { hide_price: true } : {}),
       });
     }

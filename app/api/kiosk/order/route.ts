@@ -106,8 +106,10 @@ import {
   clearSquareOrder,
   createTerminalCheckout,
   getSquareRuntime,
+  squareEnvConfigured,
   type SquareCheckout,
 } from "@/lib/square";
+import { getProfile } from "@/lib/profiles";
 
 export const dynamic = "force-dynamic";
 
@@ -146,6 +148,16 @@ export async function POST(req: Request) {
   if (req.headers.get("authorization")) {
     const claims = verifyCheckinRequest(req);
     if (!claims) {
+      return bad(
+        "Your check-in session expired — please check in again or continue as a guest.",
+        401
+      );
+    }
+    // Customer accounts only (audit 2026-12-25): a token minted
+    // before a role change must not attach orders/points to a
+    // staff or kitchen account. Guest ordering is unaffected.
+    const profile = await getProfile(claims.user_id);
+    if (!profile || profile.role !== "customer") {
       return bad(
         "Your check-in session expired — please check in again or continue as a guest.",
         401
@@ -212,7 +224,7 @@ export async function POST(req: Request) {
     return bad(`${soldOut.name} just sold out — please remove it from your order.`);
   }
   // Free-soda promo: kiosk is pickup, $50+ server adds 2 free $0.
-  lines = applyFreeSodaPromo(lines, "pickup");
+  lines = applyFreeSodaPromo(lines, "pickup", !unavailable.has("can-soda"));
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -337,6 +349,18 @@ export async function POST(req: Request) {
 
   // ---- Square card path (only when fully configured) ----------------
   const square = await getSquareRuntime();
+  // Fail closed (audit 2026-12-25): Square credentials are set in
+  // production and the kiosk is card-only, so a missing/unreadable
+  // paired-device id must NEVER silently downgrade to the free
+  // pay-at-counter test_paid path below (kitchen + printer +
+  // points with no payment). That path remains only for a deploy
+  // with no Square env at all (pre-Square / development).
+  if (squareEnvConfigured() && !(square.configured && square.deviceId)) {
+    return bad(
+      "Card payment isn't working right now — please order at the counter.",
+      503
+    );
+  }
   if (giftCode && !(square.configured && square.deviceId))
     return bad("Gift cards need card payment — please ask at the counter to use your gift card.");
   if (square.configured && square.deviceId) {
@@ -378,7 +402,16 @@ export async function POST(req: Request) {
     }
     const due_cents = totals.total_cents - gift_cents;
     if (gift_cents > 0 && due_cents === 0) {
-      const paid = await markOrderPaid(orderId, "paid");
+      let paid;
+      try {
+        paid = await markOrderPaid(orderId, "paid");
+      } catch (err) {
+        // Never strand the gift reservation on a failed flip.
+        console.error("[kiosk] gift-paid finalize failed:", err);
+        await restoreGiftForOrder(orderId);
+        await clearSquareOrder(orderId);
+        return bad("Gift card payment could not be completed. Please ask at the counter.", 502);
+      }
       return NextResponse.json({ ok: true, order_id: orderId, total_cents: totals.total_cents,
         gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines), pay_status: "paid",
         monthly_key: paid.order.monthly_key ?? null, monthly_number: paid.order.monthly_number ?? null,

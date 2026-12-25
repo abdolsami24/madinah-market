@@ -1,6 +1,7 @@
 // POST /api/admin/delivery-retry  { order_id, action }
 // STAFF ONLY (same staff-token check as the other admin routes).
-//   action "retry":   re-run the DoorDash dispatch for a paid delivery
+//   action "retry":   re-run the provider dispatch (DoorDash/Shipday)
+//                     for a paid delivery
 //                     order whose delivery is missing or stuck in
 //                     'pending'. Reuses the order's stored quote /
 //                     external_delivery_id, so it can never create a
@@ -15,6 +16,7 @@ import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured, verifyAdminUser } from "@/lib/supabase/server";
 import { dispatchDeliveryForOrder, refreshDeliveryStatus, registerHouseDelivery, type DeliveryOrderLike } from "@/lib/delivery";
 import { logAudit } from "@/lib/audit";
+import { dispatchShipdayForOrder, type ShipdayDispatchOrder } from "@/lib/shipday";
 
 export const dynamic = "force-dynamic";
 
@@ -46,9 +48,38 @@ export async function POST(req: Request) {
   if (error || !order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
-  const row = order as DeliveryOrderLike & { payment_status: string };
+  const row = order as DeliveryOrderLike & {
+    payment_status: string;
+    kitchen_status?: string;
+    delivery_provider?: string | null;
+    shipday_order_id?: string | null;
+    shipday_status?: string | null;
+  };
   if (row.fulfillment !== "delivery") {
     return NextResponse.json({ error: "That order is not a delivery order." }, { status: 400 });
+  }
+  // Paid + not cancelled for EVERY action (audit 2026-12-25): the
+  // house branch below used to register (driver token + pending)
+  // even unpaid/cancelled/delivered orders — resetting a delivered
+  // order to pending let it be delivered and texted a second time,
+  // and refresh could text an unpaid order.
+  if (row.payment_status !== "paid" && row.payment_status !== "test_paid") {
+    return NextResponse.json(
+      { error: "Only a paid order can be dispatched or refreshed." },
+      { status: 400 }
+    );
+  }
+  if (row.kitchen_status === "cancelled") {
+    return NextResponse.json(
+      { error: "This order was cancelled — its delivery is not retried." },
+      { status: 400 }
+    );
+  }
+  if (action === "retry" && row.delivery_status === "delivered") {
+    return NextResponse.json(
+      { error: "This order was already delivered." },
+      { status: 400 }
+    );
   }
   const actor = user.email ?? user.id;
 
@@ -65,6 +96,42 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
+  // Shipday orders dispatch through Shipday, never DoorDash (the
+  // old code fell through to the DoorDash retry below, which in
+  // production could only fail mock-mode — a failed Shipday dispatch
+  // had NO working retry). Refresh is webhook-driven: report the
+  // status Shipday last sent us.
+  if (row.delivery_provider === "shipday") {
+    if (action === "refresh") {
+      return NextResponse.json({
+        ok: true,
+        delivery_status: row.delivery_status ?? "pending",
+        shipday_status: row.shipday_status ?? null,
+      });
+    }
+    if (row.shipday_order_id) {
+      return NextResponse.json(
+        { error: "This order is already with Shipday — its status updates by webhook." },
+        { status: 400 }
+      );
+    }
+    const result = await dispatchShipdayForOrder(
+      row as unknown as ShipdayDispatchOrder
+    );
+    await logAudit(actor, "delivery.shipday_retry", {
+      order_id: orderId,
+      ok: result.ok,
+      status: result.status,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: `Shipday dispatch failed: ${result.status}` },
+        { status: 502 }
+      );
+    }
+    return NextResponse.json({ ok: true, status: result.status });
+  }
+
   if (action === "refresh") {
     const result = await refreshDeliveryStatus(row);
     await logAudit(actor, "delivery.refresh_status", {
@@ -78,13 +145,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, delivery_status: result.status });
   }
 
-  // retry
-  if (row.payment_status !== "paid" && row.payment_status !== "test_paid") {
-    return NextResponse.json(
-      { error: "Only a paid order can be dispatched to DoorDash." },
-      { status: 400 }
-    );
-  }
+  // retry (paid/cancelled/delivered already guarded above)
   if (row.delivery_external_id && row.delivery_status && row.delivery_status !== "pending") {
     return NextResponse.json(
       { error: "This order already has a delivery — use Refresh status instead." },

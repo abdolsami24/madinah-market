@@ -45,10 +45,6 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
-  // Auto-ready sweep (2026-11-30): the bridge polls every few
-  // seconds all day, which makes it the heartbeat that completes
-  // 5-minute-old ASAP orders. Fail-soft inside; never blocks pairing.
-  await sweepAutoReady();
   try {
     switch (body.action) {
       case "pair": {
@@ -74,6 +70,12 @@ export async function POST(req: Request) {
             { status: 401 }
           );
         }
+        // Auto-ready sweep (2026-11-30): the authenticated bridge
+        // polls every few seconds all day, which makes it the
+        // heartbeat that completes 5-minute-old ASAP orders.
+        // Fail-soft inside. Authenticated only — an unauthenticated
+        // pairing attempt must not trigger sweeps or SMS.
+        await sweepAutoReady();
         if (body.action === "sync") {
           const result = await bridgeSync(store, {
             computer_name: body.computer_name,

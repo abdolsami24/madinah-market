@@ -16,6 +16,7 @@ import { isKioskUnlocked, kioskPayTokenOk } from "@/lib/kioskLock";
 import {
   cancelTerminalCheckout,
   clearSquareOrder,
+  finalizeSquareOrder,
   getSquareOrder,
   squareEnvConfigured,
 } from "@/lib/square";
@@ -77,8 +78,20 @@ export async function POST(req: Request) {
   if (order.square_checkout_id && squareEnvConfigured()) {
     try {
       const checkout = await cancelTerminalCheckout(order.square_checkout_id);
-      if (checkout.status === "COMPLETED")
-        return NextResponse.json({ ok: true, already_paid: true });
+      if (checkout.status === "COMPLETED") {
+        // Money was taken: finalize here instead of trusting a
+        // webhook/poll that may never come after the timeout.
+        const done = await finalizeSquareOrder(
+          orderId,
+          checkout.payment_ids[0] ?? null,
+          checkout.amount_cents ?? null
+        );
+        return NextResponse.json(
+          done
+            ? { ok: true, already_paid: true }
+            : { ok: true, pending: true }
+        );
+      }
       if (checkout.status !== "CANCELED" && checkout.status !== "FAILED")
         // Not final yet: keep gift reservation; webhook/poll settles.
         return NextResponse.json({ ok: true, pending: true });

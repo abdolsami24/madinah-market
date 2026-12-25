@@ -61,7 +61,12 @@ export async function restoreStaleReservations(): Promise<void> {
       // would let the customer pay the gift-reduced amount after the
       // balance was returned (double-spend).
       const sid = String(order?.stripe_session_id ?? "");
-      if (sid && stripeConfigured()) {
+      // A linked Stripe payment we cannot verify (key removed, or an
+      // unrecognized id format) must keep the reservation held —
+      // restoring blind could free the balance while the gift-reduced
+      // session is still payable (double-spend).
+      if (sid && (!stripeConfigured() || (!sid.startsWith("cs_") && !sid.startsWith("pi_")))) continue;
+      if (sid) {
         try {
           if (sid.startsWith("cs_")) {
             const s = await getStripe().checkout.sessions.retrieve(sid);

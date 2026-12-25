@@ -57,6 +57,31 @@ export default async function DriverPage({
   const address = order.delivery_address ?? "";
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
   const delivered = order.delivery_status === "delivered";
+  if (delivered) {
+    // The token link never expires (printed QR): once delivered it
+    // must stop showing the customer's name/address/phone/items.
+    return (
+      <main style={wrap}>
+        <div style={{ fontSize: "0.95rem", color: "#666" }}>
+          🏠 HOUSE DELIVERY — Order {formatMonthlyOrderNumber(order)}
+        </div>
+        <div
+          style={{
+            border: "2px solid #2e7d32",
+            background: "#e7f6ec",
+            color: "#1b5e20",
+            borderRadius: 12,
+            padding: "1rem",
+            fontSize: "1.25rem",
+            fontWeight: 700,
+            textAlign: "center",
+          }}
+        >
+          ✓ Delivered — thank you!
+        </div>
+      </main>
+    );
+  }
   const phoneDigits = (order.customer_phone ?? "").replace(/[^\d+]/g, "");
 
   return (

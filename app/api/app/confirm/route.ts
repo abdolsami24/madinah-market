@@ -31,7 +31,13 @@ export async function POST(req: Request) {
     if (intent.status !== "succeeded") {
       return NextResponse.json({ error: "Payment not completed", status: intent.status }, { status: 409 });
     }
-    if (Number(intent.metadata?.order_id ?? 0) !== orderId || intent.amount !== order.total_cents - Number(order.gift_card_cents ?? 0)) {
+    if (
+      Number(intent.metadata?.order_id ?? 0) !== orderId ||
+      intent.currency !== "usd" ||
+      intent.amount_received !==
+        order.total_cents - Number(order.gift_card_cents ?? 0) ||
+      (process.env.VERCEL_ENV === "production" && !intent.livemode)
+    ) {
       return NextResponse.json({ error: "Payment does not match this order" }, { status: 409 });
     }
     const { order: paidOrder, alreadyPaid } = await markOrderPaid(orderId, "paid");

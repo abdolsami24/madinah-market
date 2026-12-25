@@ -64,6 +64,30 @@ export async function POST(req: Request) {
     default_address: String(body.default_address ?? "").trim().slice(0, 300) || null,
   };
   const supabase = getServiceClient();
+  // One phone = one account (audit 2026-12-25): profiles.phone is a
+  // kiosk check-in identity, so letting a second account claim a
+  // number already saved on another profile made check-in resolve
+  // ambiguously. Reject the claim here; the unique index on
+  // phone_normalized (security-fix-2026-12-25.sql) is the race-proof
+  // backstop. Until that column exists this check simply no-ops.
+  const phoneDigits = (updates.phone ?? "").replace(/\D/g, "").slice(-10);
+  if (phoneDigits.length === 10) {
+    const { data: clash, error: clashError } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("phone_normalized", phoneDigits)
+      .neq("id", user.id)
+      .limit(1);
+    if (!clashError && (clash ?? []).length > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "That phone number is already saved on another account. Please call us if it is yours.",
+        },
+        { status: 409 }
+      );
+    }
+  }
   const { data, error } = await supabase
     .from("profiles")
     .update(updates)
@@ -71,6 +95,16 @@ export async function POST(req: Request) {
     .select("id, role, display_name, phone, default_address, created_at")
     .single();
   if (error) {
+    // Unique phone_normalized index lost a concurrent-claim race.
+    if ((error as { code?: string }).code === "23505") {
+      return NextResponse.json(
+        {
+          error:
+            "That phone number is already saved on another account. Please call us if it is yours.",
+        },
+        { status: 409 }
+      );
+    }
     console.error("[account/me] update failed:", error);
     return NextResponse.json({ error: "Could not save your details." }, { status: 500 });
   }

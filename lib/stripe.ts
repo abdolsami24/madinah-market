@@ -15,9 +15,29 @@ export function stripeTestMode(): boolean {
   return !stripeConfigured() && process.env.NODE_ENV !== "production";
 }
 
-/** Production deploy with no Stripe key: fail closed, never test-pay. */
+/**
+ * A Stripe TEST key on the production deployment: checkout would
+ * complete with test cards (4242…) and mark real orders paid with
+ * no money taken. VERCEL_ENV distinguishes production from preview
+ * deployments, where a test key is legitimate staging.
+ */
+export function stripeTestKeyInProduction(): boolean {
+  const key = process.env.STRIPE_SECRET_KEY ?? "";
+  return (
+    process.env.VERCEL_ENV === "production" &&
+    (key.startsWith("sk_test_") || key.startsWith("rk_test_"))
+  );
+}
+
+/**
+ * Production deploy with no usable Stripe key (missing, or a test
+ * key on the production deployment): fail closed, never test-pay.
+ */
 export function stripeMissingInProduction(): boolean {
-  return !stripeConfigured() && process.env.NODE_ENV === "production";
+  return (
+    (!stripeConfigured() && process.env.NODE_ENV === "production") ||
+    stripeTestKeyInProduction()
+  );
 }
 
 let stripeClient: Stripe | null = null;

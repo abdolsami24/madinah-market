@@ -747,12 +747,18 @@ export default function Storefront({
   // Free-soda promo banner — pickup $50+ = 2 free, delivery
   // $100+ = 3 free. Sits right above Complete your meal so the
   // one-tap drink/side suggestions help reach the threshold.
-  const freeSodaJsx = (
+  // Never promise free soda the kitchen marked sold out (server
+  // enforces the same rule at checkout).
+  const canSodaAvailable =
+    menu.some((m) => m.id === "can-soda") && !unavailableSet.has("can-soda");
+  const freeSodaEarned =
+    canSodaAvailable && freeSodaState(subtotal, fulfillment) === "earned";
+  const freeSodaJsx = canSodaAvailable ? (
     <FreeSodaPromo subtotalCents={subtotal} fulfillment={fulfillment} />
-  );
+  ) : null;
   const completeMealJsx = (
     <CompleteMeal
-      items={completeMealItems(menu, cart, unavailableSet, freeSodaState(subtotal, fulfillment) === "earned")}
+      items={completeMealItems(menu, cart, unavailableSet, freeSodaEarned)}
       photoOf={(item) => dishPhotos[item.id] ?? item.image}
       onAdd={(item) => addLine(item, 1, [], "")}
     />
@@ -1041,6 +1047,11 @@ export default function Storefront({
       if (!iso) return setError("Please choose a pickup time.");
       const problem = validatePickupTime(iso, new Date(), hoursCfg);
       if (problem) return setError(problem);
+    }
+    // A typed-but-not-applied gift code would otherwise be sent to
+    // checkout unseen in the review total (or fail there if invalid).
+    if (giftCode.trim() && giftBalance === null) {
+      return setError("Tap Apply next to your gift card code first, or clear the code.");
     }
     setCheckoutStep(2);
     setTimeout(
@@ -1481,7 +1492,7 @@ export default function Storefront({
       <div className="review-row">
         <div>
           <strong>
-            🕙 {pickupWhen === "later"
+            🕙 {fulfillment === "pickup" && pickupWhen === "later"
               ? reviewScheduledIso
                 ? formatPickupWhenLabel(reviewScheduledIso)
                 : "Choose a time"
@@ -1514,7 +1525,7 @@ export default function Storefront({
         <span>Subtotal</span>
         <span>{formatCents(subtotal)}</span>
       </div>
-      {freeSodaState(subtotal, fulfillment) === "earned" && (
+      {freeSodaEarned && (
         <div className="row">
           <span>🥤 {freeSodaOffer(fulfillment).name}</span>
           <span>$0.00</span>

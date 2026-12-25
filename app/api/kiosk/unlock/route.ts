@@ -8,8 +8,8 @@ import { NextResponse } from "next/server";
 import {
   isKioskUnlocked,
   kioskCookieToken,
+  kioskPinOk,
   KIOSK_COOKIE,
-  KIOSK_PIN,
 } from "@/lib/kioskLock";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +26,18 @@ export async function POST(req: Request) {
   } catch {
     pin = "";
   }
-  if (pin === KIOSK_PIN) {
+  // PIN lives in KIOSK_STAFF_PIN (Vercel), never in the repo;
+  // unset = unlock fails closed. The device gate itself is
+  // currently off (isKioskUnlocked), so this changes nothing for
+  // customers today — it only removes the hardcoded-PIN oracle.
+  const cookieToken = kioskPinOk(pin) ? kioskCookieToken() : null;
+  if (cookieToken) {
     const res = NextResponse.json({ ok: true });
-    res.cookies.set(KIOSK_COOKIE, kioskCookieToken(), {
+    res.cookies.set(KIOSK_COOKIE, cookieToken, {
       path: "/",
       httpOnly: true,
       sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
       maxAge: 31_536_000, // one year — set once on the store tablet
     });
     return res;

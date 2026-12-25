@@ -7,21 +7,49 @@
 // sets a long-lived httpOnly cookie whose value is a hash of the PIN
 // (the PIN itself never travels in the cookie).
 //
-// TO CHANGE THE PIN: edit KIOSK_PIN below and redeploy — every
-// already-unlocked device locks again, because its cookie no longer
-// matches the new token, and staff re-enter the new PIN once.
+// TO SET/CHANGE THE PIN: set KIOSK_STAFF_PIN in Vercel (Production)
+// and redeploy — every already-unlocked device locks again, because
+// its cookie no longer matches the new token, and staff re-enter
+// the new PIN once. Audit 2026-12-25: the PIN used to be hardcoded
+// in this file, i.e. known to anyone who ever saw the repo, and
+// /api/kiosk/unlock was a free online oracle for it even with the
+// gate off. The old hardcoded PIN must be treated as burned —
+// pick a NEW one if the device lock is ever restored. With no
+// KIOSK_STAFF_PIN set, unlock fails closed (the gate itself is
+// currently off at Sami's request, so the kiosk is unaffected).
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-
-/** Staff unlock code for the kiosk. Lives ONLY in this file. */
-export const KIOSK_PIN = "797488";
 
 /** Cookie that marks a browser as the store's kiosk device. */
 export const KIOSK_COOKIE = "kiosk_device";
 
-/** Stable token derived from the PIN — this is what the cookie holds. */
-export function kioskCookieToken(): string {
-  return createHash("sha256").update(`madinah-kiosk:${KIOSK_PIN}`).digest("hex");
+function kioskStaffPin(): string | null {
+  const pin = (process.env.KIOSK_STAFF_PIN ?? "").trim();
+  return /^\d{6,12}$/.test(pin) ? pin : null;
+}
+
+/** Constant-time check of a presented staff PIN. */
+export function kioskPinOk(presented: string): boolean {
+  const pin = kioskStaffPin();
+  if (!pin || !presented) return false;
+  const a = createHash("sha256").update(presented).digest();
+  const b = createHash("sha256").update(pin).digest();
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * Stable token for the unlock cookie: HMAC keyed with the
+ * server-only service-role key, so the cookie value can neither
+ * be forged nor reversed to the PIN offline. Null when the PIN
+ * or key is not configured (unlock then fails closed).
+ */
+export function kioskCookieToken(): string | null {
+  const pin = kioskStaffPin();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!pin || !key) return null;
+  return createHmac("sha256", key)
+    .update(`madinah-kiosk-device:${pin}`)
+    .digest("hex");
 }
 
 /**

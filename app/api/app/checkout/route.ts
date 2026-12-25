@@ -16,7 +16,7 @@ import { formatCents } from "@/lib/menu";
 import { getServiceClient, supabaseConfigured, verifyCustomerUser } from "@/lib/supabase/server";
 import { getStripe, stripeMissingInProduction, stripeTestMode } from "@/lib/stripe";
 import { getPointsStatus, redemptionFor, redeemPointsForOrder, refundPointsForOrder, EARN_CENTS_PER_POINT } from "@/lib/points";
-import { getSettings, getUnavailableIds } from "@/lib/admin";
+import { getSettings, getUnavailableIds, getHoursConfig } from "@/lib/admin";
 import { normalizeFulfillment } from "@/lib/fulfillment";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
@@ -49,11 +49,15 @@ export async function POST(req: Request) {
   const delivery_address = String(body.delivery_address ?? "").trim().slice(0, 300);
   const note = String(body.note ?? "").trim().slice(0, 200);
   const sms_consent = body.sms_consent === true;
-  const scheduled_for = fulfillment === "pickup" && typeof body.scheduled_for === "string" && body.scheduled_for
+  // Admin-editable hours, same as website checkout — the app must
+  // not keep enforcing the built-in defaults after Sami changes them.
+  const hoursConfig = await getHoursConfig();
+  let scheduled_for = fulfillment === "pickup" && typeof body.scheduled_for === "string" && body.scheduled_for
     ? body.scheduled_for : null;
   if (scheduled_for) {
-    const err = validatePickupTime(scheduled_for);
+    const err = validatePickupTime(scheduled_for, new Date(), hoursConfig);
     if (err) return bad(err);
+    scheduled_for = new Date(scheduled_for).toISOString();
   }
   if (customer_name.length < 2) return bad("Please enter your name");
   if (customer_phone.replace(/\D/g, "").length < 7) return bad("Please enter your phone number");
@@ -61,15 +65,16 @@ export async function POST(req: Request) {
   const settings = await getSettings();
   if (!settings.ordering_enabled) return bad("Online ordering is currently closed. Please call us at 720-763-0786.", 403);
   if (!scheduled_for) {
-    const closed = asapOrderingProblem(fulfillment);
+    const closed = asapOrderingProblem(fulfillment, new Date(), hoursConfig);
     if (closed) return bad(closed, 403);
   }
   if (fulfillment === "pickup" && !settings.pickup_enabled) return bad("Pickup ordering is currently off. Please choose delivery or call us.");
   if (fulfillment === "delivery" && !settings.delivery_enabled) return bad("Delivery ordering is currently off. Please choose pickup or call us.");
 
   let lines;
+  const pricingMenu = await getPricingMenuById();
   try {
-    lines = buildLines(body.items as { id: string; qty: number }[], await getPricingMenuById());
+    lines = buildLines(body.items as { id: string; qty: number }[], pricingMenu);
   } catch (err) {
     return bad(err instanceof Error ? err.message : "Invalid cart");
   }
@@ -77,7 +82,11 @@ export async function POST(req: Request) {
   const soldOut = lines.find((l) => unavailable.has(l.id));
   if (soldOut) return bad(`${soldOut.name} just sold out — please remove it from your bag.`);
   // Free-soda promo: server-added, $50+ pickup / $100+ delivery.
-  lines = applyFreeSodaPromo(lines, fulfillment);
+  lines = applyFreeSodaPromo(
+    lines,
+    fulfillment,
+    !!pricingMenu["can-soda"] && !unavailable.has("can-soda")
+  );
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
   const feeSettings = await getFeeSettings();
   const service_fee_cents = computeServiceFeeCents(subtotal, feeSettings.service_fee);
@@ -91,9 +100,17 @@ export async function POST(req: Request) {
     const quoteId = String(body.delivery_quote_id ?? "").trim();
     if (!quoteId) return bad("Please wait for the delivery fee quote, then place your order again.");
     const deliverySettings = await getDeliverySettings();
-    const check = await verifyQuoteForCheckout(quoteId, delivery_address);
+    const check = await verifyQuoteForCheckout(
+      quoteId,
+      delivery_address,
+      computeTipCents(
+        subtotal,
+        typeof body.tip_percent === "number" ? body.tip_percent : undefined,
+        typeof body.tip_custom_cents === "number" ? body.tip_custom_cents : undefined
+      )
+    );
     if (!check.ok) {
-      if (check.reason === "expired") {
+      if (check.reason === "expired" || check.reason === "used") {
         return NextResponse.json(
           { error: "Your delivery quote expired, so we refreshed the fee. Please review the total and place the order again.", code: "quote_expired" },
           { status: 409 }
@@ -126,9 +143,13 @@ export async function POST(req: Request) {
   const customerUser = await verifyCustomerUser(req).catch(() => null);
 
   let discount_cents = 0, points_redeemed = 0;
-  if (body.use_points === true && customerUser) {
+  if (body.use_points === true) {
+    // Explicit toggle: never silently charge full price because the
+    // session expired or the month re-locked after the preview.
+    if (!customerUser) return bad("Please sign in again to use your points, or turn off Use my points.", 401);
     try {
       const status = await getPointsStatus(customerUser.id);
+      if (!status.unlocked) return bad("Your points are locked this month — turn off Use my points to continue without the discount.");
       if (status.unlocked) {
         const r = redemptionFor(status.balance, subtotal);
         discount_cents = r.discount_cents;
@@ -181,7 +202,7 @@ export async function POST(req: Request) {
   if (giftCode) {
     const want = giftBalance >= totals.total_cents ? totals.total_cents : Math.min(giftBalance, totals.total_cents - 50);
     try { gift_cents = await redeemGiftForOrder(giftCode, Math.max(want,0), orderId); }
-    catch (err) { return bad(err instanceof Error ? err.message : "Gift card failed"); }
+    catch (err) { await restoreGiftForOrder(orderId).catch(() => {}); return bad(err instanceof Error ? err.message : "Gift card failed"); }
     if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
   }
   const due_cents = totals.total_cents - gift_cents;
@@ -215,11 +236,17 @@ export async function POST(req: Request) {
     try {
       await markOrderPaid(orderId, "paid");
     } catch (err) {
-      // Never strand the gift reservation + points on a failed flip.
-      console.error("[app/checkout] gift-paid finalize failed:", err);
-      await restoreGiftForOrder(orderId).catch(() => {});
-      await refundPointsForOrder(orderId).catch(() => {});
-      return bad("Payment could not be completed. Please try again.", 502);
+      // If the paid flip landed before the failure, the order IS
+      // paid — say so instead of inviting a duplicate reorder.
+      const { data: fresh } = await supabase
+        .from("orders").select("payment_status").eq("id", orderId).maybeSingle();
+      if (fresh?.payment_status !== "paid" && fresh?.payment_status !== "test_paid") {
+        // Never strand the gift reservation + points on a failed flip.
+        console.error("[app/checkout] gift-paid finalize failed:", err);
+        await restoreGiftForOrder(orderId).catch(() => {});
+        await refundPointsForOrder(orderId).catch(() => {});
+        return bad("Payment could not be completed. Please try again.", 502);
+      }
     }
     return NextResponse.json({ paid: true, ...summary });
   }

@@ -38,7 +38,7 @@ import { listAudit, logAudit } from "@/lib/audit";
 import { validateEditorOptionGroups } from "@/lib/menuOptions";
 import { reversePointsForCancelledOrder } from "@/lib/points";
 import { smsPickupReady } from "@/lib/sms";
-import { shouldSendReadySms } from "@/lib/kitchenStatus";
+import { isAllowedKitchenTransition, shouldSendReadySms } from "@/lib/kitchenStatus";
 import { doordashMode } from "@/lib/doordash";
 import { twilioConfigured } from "@/lib/sms";
 import { freshkdsConfigured } from "@/lib/freshkds";
@@ -101,6 +101,16 @@ export async function GET(req: Request) {
           test_mode: !process.env.STRIPE_SECRET_KEY,
           board_test_mode: process.env.NEXT_PUBLIC_BOARD_TEST_MODE === "true",
           shipday_configured: Boolean(process.env.SHIPDAY_API_KEY),
+          shipday_webhook_token_configured: Boolean(
+            process.env.SHIPDAY_WEBHOOK_TOKEN
+          ),
+          stripe_webhook_secret_configured: Boolean(
+            process.env.STRIPE_WEBHOOK_SECRET
+          ),
+          square_webhook_key_configured: Boolean(
+            process.env.SQUARE_WEBHOOK_SIGNATURE_KEY
+          ),
+          cron_secret_configured: Boolean(process.env.CRON_SECRET),
           // Stage 3: DoorDash Drive + Twilio status.
           doordash_configured: doordashMode() === "live",
           doordash_mode: doordashMode(),
@@ -224,16 +234,22 @@ export async function POST(req: Request) {
         // fire the pickup-ready text exactly once per order.
         const { data: prev } = await supabase
           .from("orders")
-          .select("id, customer_phone, fulfillment, kitchen_status, sms_consent, monthly_key, monthly_number")
+          .select("id, customer_phone, fulfillment, kitchen_status, payment_status, sms_consent, monthly_key, monthly_number")
           .eq("id", orderId)
           .maybeSingle();
         if (!prev) throw new Error("Order not found.");
-        if (
-          (prev.kitchen_status === "cancelled" ||
-            prev.kitchen_status === "cleared") &&
-          status !== prev.kitchen_status
-        ) {
+        if (!isAllowedKitchenTransition(prev.kitchen_status, status)) {
           throw new Error("This order is already closed.");
+        }
+        // Ready/completed texts the customer — never for an order
+        // that has not been paid. Cancelling an unpaid checkout
+        // stays allowed (admin cleanup).
+        if (
+          (status === "ready" || status === "completed") &&
+          prev.payment_status !== "paid" &&
+          prev.payment_status !== "test_paid"
+        ) {
+          throw new Error("This order has not been paid.");
         }
         // Conditional flip (see /api/kitchen/status): concurrent taps
         // fire the ready SMS / points reversal exactly once.

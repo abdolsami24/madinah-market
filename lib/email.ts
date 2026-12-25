@@ -96,30 +96,44 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
   await sendOwnerEmail(subject, text);
 }
 
-/** Send a plain-text email to the owner (order alerts, daily report). */
-export async function sendOwnerEmail(subject: string, text: string): Promise<void> {
+// Subjects/recipients can carry customer-typed names (gift cards):
+// never let CR/LF reach a mail header.
+const cleanHeader = (v: string) => v.replace(/[\r\n]+/g, " ").trim();
+
+/**
+ * Send a plain-text email to the owner (order alerts, daily report).
+ * Returns true only when the API accepted it. Timeout + status check
+ * (audit 2026-12-25): this fetch used to have neither, so a hung
+ * email API hung markOrderPaid BEFORE delivery dispatch / Fresh KDS
+ * / confirmation SMS ran, and an API rejection (bad key, unverified
+ * sender) silently swallowed every owner alert and daily report.
+ */
+export async function sendOwnerEmail(subject: string, text: string): Promise<boolean> {
   const to = process.env.OWNER_NOTIFICATION_EMAIL || "Abdolsami@yahoo.com";
   const apiUrl = process.env.EMAIL_API_URL;
   const apiKey = process.env.EMAIL_API_KEY;
   const from = process.env.EMAIL_FROM || "Madinah Market <orders@taqwaacenter.com>";
   if (apiUrl && apiKey) {
     try {
-      await fetch(apiUrl, {
+      const res = await fetch(apiUrl, {
         method: "POST",
+        signal: AbortSignal.timeout(10000),
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
           from,
-          to,
-          subject,
+          to: cleanHeader(to),
+          subject: cleanHeader(subject),
           text,
         }),
       });
-      return;
+      if (res.ok) return true;
+      console.error("[owner-email] API error", res.status, "— falling back to log");
     } catch (err) {
       console.error("[owner-email] send failed, falling back to log:", err);
     }
   }
   console.log(`[owner-email] To: ${to}\nSubject: ${subject}\n${text}`);
+  return false;
 }
 
 /** Send email to any recipient via the same API. Returns true if handed to API. */
@@ -131,7 +145,7 @@ export async function sendEmail(to: string, subject: string, text: string, html?
   try {
     const res = await fetch(apiUrl, { method: "POST", signal: AbortSignal.timeout(10000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ from, to, subject, text, ...(html ? { html } : {}) }) });
+      body: JSON.stringify({ from, to: cleanHeader(to), subject: cleanHeader(subject), text, ...(html ? { html } : {}) }) });
     if (!res.ok) { console.error("[email] API error", res.status); return false; }
     return true;
   } catch (err) { console.error("[email] send failed:", err); return false; }

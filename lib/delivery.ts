@@ -239,6 +239,9 @@ export interface StoredQuote {
   dropoff_name: string | null;
   expires_at: string;
   created_at: string;
+  /** Tip the DoorDash quote was priced with (column added by
+   *  supabase/delivery-quote-single-use-schema.sql; absent until then). */
+  tip_cents?: number | null;
 }
 
 export type QuoteOutcome =
@@ -456,24 +459,46 @@ async function createDoorDashStoredQuote(
         "We could not get a delivery quote right now. Please try again in a moment, or choose pickup.",
     };
   }
-  const expiresAt =
-    created.expires_at ?? new Date(Date.now() + 10 * 60000).toISOString();
+  // Cap the stored expiry at 10 minutes whatever DoorDash reports:
+  // a far-future expires_at would let a stale fee be spent long
+  // after the quote window closed.
+  const reportedExpiry = created.expires_at
+    ? Date.parse(created.expires_at)
+    : NaN;
+  const expiresAt = new Date(
+    Math.min(
+      Number.isFinite(reportedExpiry) ? reportedExpiry : Date.now() + 10 * 60000,
+      Date.now() + 10 * 60000
+    )
+  ).toISOString();
   try {
     const supabase = getServiceClient();
-    const { data, error } = await supabase
+    // Record the tip this quote was priced with: a tipped quote can
+    // carry a lower DoorDash fee, so checkout must not let the same
+    // quote be spent with the tip removed (see verifyQuoteForCheckout).
+    // Fail-soft until the tip_cents column exists.
+    const quoteRow = {
+      quote_id: created.external_delivery_id,
+      provider_mode: created.provider_mode,
+      fee_cents: created.fee_cents,
+      miles: Math.round(miles * 100) / 100,
+      dropoff_address: input.address,
+      dropoff_phone: input.phone ?? null,
+      dropoff_name: input.name ?? null,
+      expires_at: expiresAt,
+    };
+    let { data, error } = await supabase
       .from("delivery_quotes")
-      .insert({
-        quote_id: created.external_delivery_id,
-        provider_mode: created.provider_mode,
-        fee_cents: created.fee_cents,
-        miles: Math.round(miles * 100) / 100,
-        dropoff_address: input.address,
-        dropoff_phone: input.phone ?? null,
-        dropoff_name: input.name ?? null,
-        expires_at: expiresAt,
-      })
+      .insert({ ...quoteRow, tip_cents: input.tip_cents ?? 0 })
       .select("*")
       .single();
+    if (error && /tip_cents/i.test(error.message)) {
+      ({ data, error } = await supabase
+        .from("delivery_quotes")
+        .insert(quoteRow)
+        .select("*")
+        .single());
+    }
     if (error || !data) throw error ?? new Error("quote insert failed");
     return {
       ok: true,
@@ -520,12 +545,26 @@ export function normalizeAddress(address: string): string {
 
 export type QuoteCheck =
   | { ok: true; quote: StoredQuote }
-  | { ok: false; reason: "missing" | "expired" | "address_mismatch"; quote: StoredQuote | null };
+  | {
+      ok: false;
+      reason: "missing" | "expired" | "address_mismatch" | "used";
+      quote: StoredQuote | null;
+    };
 
-/** Checkout-time verification: the stored quote is the ONLY fee source. */
+/**
+ * Checkout-time verification: the stored quote is the ONLY fee source.
+ * A quote is SINGLE-USE — its DoorDash external_delivery_id becomes
+ * the delivery's idempotency key, so spending one quote on two paid
+ * orders would leave the second order sharing the first delivery.
+ * The provider must also still be dispatchable in production (a
+ * stored mock quote, or a Shipday/DoorDash quote after its
+ * credentials were removed, must never be sold), and a DoorDash
+ * quote priced with a tip must not be spent tip-less.
+ */
 export async function verifyQuoteForCheckout(
   quoteRowId: string,
-  checkoutAddress: string
+  checkoutAddress: string,
+  checkoutTipCents?: number
 ): Promise<QuoteCheck> {
   const quote = await loadStoredQuote(quoteRowId);
   if (!quote) return { ok: false, reason: "missing", quote: null };
@@ -534,6 +573,37 @@ export async function verifyQuoteForCheckout(
   }
   if (normalizeAddress(quote.dropoff_address) !== normalizeAddress(checkoutAddress)) {
     return { ok: false, reason: "address_mismatch", quote };
+  }
+  if (process.env.NODE_ENV === "production") {
+    const mode = quote.provider_mode;
+    if (
+      (mode !== "house" && mode !== "shipday" && mode !== "live") ||
+      (mode === "shipday" && !shipdayConfigured()) ||
+      (mode === "live" && doordashMode() !== "live")
+    ) {
+      return { ok: false, reason: "missing", quote };
+    }
+  }
+  if (
+    (quote.provider_mode === "live" || quote.provider_mode === "mock") &&
+    typeof quote.tip_cents === "number" &&
+    checkoutTipCents !== undefined &&
+    // +2¢ tolerance: the iOS app truncates its percent tip while the
+    // server rounds, so a legit quote can sit a cent above checkout.
+    quote.tip_cents > checkoutTipCents + 2
+  ) {
+    return { ok: false, reason: "used", quote };
+  }
+  try {
+    const { data, error } = await getServiceClient()
+      .from("orders")
+      .select("id")
+      .eq("delivery_quote_id", quote.id)
+      .limit(1)
+      .maybeSingle();
+    if (!error && data) return { ok: false, reason: "used", quote };
+  } catch {
+    /* column missing pre-migration — the expiry/address checks stand */
   }
   return { ok: true, quote };
 }
@@ -565,8 +635,8 @@ interface DeliveryPatch {
   delivery_status_at?: string;
 }
 
-/** Writes delivery_* columns; swallows "column missing" (SQL not run). */
-async function updateOrderDelivery(orderId: number, patch: DeliveryPatch): Promise<void> {
+/** Writes delivery_* columns; false when the write did not land. */
+async function updateOrderDelivery(orderId: number, patch: DeliveryPatch): Promise<boolean> {
   try {
     const supabase = getServiceClient();
     const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
@@ -578,9 +648,12 @@ async function updateOrderDelivery(orderId: number, patch: DeliveryPatch): Promi
       } else {
         console.error("[delivery] order update failed:", error.message);
       }
+      return false;
     }
+    return true;
   } catch (err) {
     console.error("[delivery] order update failed:", err);
+    return false;
   }
 }
 
@@ -611,13 +684,23 @@ export async function dispatchDeliveryForOrder(
       miles: quote?.miles ?? 0,
       items: (order.items_json ?? []).map((i) => ({ name: i.name, qty: i.qty })),
     });
-    await updateOrderDelivery(order.id, {
+    const recorded = await updateOrderDelivery(order.id, {
       delivery_provider: "doordash",
       delivery_external_id: result.external_delivery_id,
       delivery_status: result.delivery_status,
       delivery_error: null,
       delivery_status_at: new Date().toISOString(),
     });
+    if (!recorded) {
+      // The delivery exists at DoorDash but our row does not know its
+      // id — webhooks could never match it. Report failure so the
+      // admin Retry re-runs dispatch with the SAME external id
+      // (DoorDash dedupes) and records it then.
+      return {
+        ok: false,
+        error: "Delivery created but could not be recorded — please retry dispatch.",
+      };
+    }
     // The live-map link rides in its own fail-soft update: until
     // supabase/live-tracking-schema.sql runs, that column does not
     // exist, and a missing column must never fail the dispatch save.
@@ -638,9 +721,31 @@ export async function dispatchDeliveryForOrder(
   }
 }
 
+/** Canonical delivery_status vocabulary, in lifecycle order. */
+const DELIVERY_STATUS_RANK: Record<string, number> = {
+  pending: 0,
+  created: 1,
+  confirmed: 2,
+  enroute_to_pickup: 3,
+  arrived_at_pickup: 4,
+  picked_up: 5,
+  enroute_to_dropoff: 6,
+  out_for_delivery: 6,
+  arrived_at_dropoff: 7,
+  delivered: 8,
+};
+const DELIVERY_TERMINAL = ["delivered", "cancelled", "failed"];
+
 /**
- * Applies a raw DoorDash status to an order (webhook + refresh share
- * this). Sends the "delivered" SMS exactly once, on the transition.
+ * Applies a raw delivery status to an order (webhooks + refresh +
+ * house driver share this). The transition is claimed ATOMICALLY and
+ * only ever moves FORWARD (audit 2026-12-25): an out-of-order or
+ * duplicated webhook (delivered, then a retried picked_up, then
+ * delivered again) can neither regress the status nor re-fire the
+ * delivered/on-its-way SMS, and two concurrent deliveries of the
+ * same event cannot both send. Unknown statuses change nothing.
+ * Throws on a database failure so webhook callers can answer 500
+ * and be retried. Returns true when this call claimed the flip.
  */
 export async function applyDeliveryStatus(
   order: {
@@ -653,15 +758,56 @@ export async function applyDeliveryStatus(
     monthly_number?: number | null;
   },
   rawStatus: string
-): Promise<void> {
+): Promise<boolean> {
   const status = rawStatus.toLowerCase().trim();
-  if (!status) return;
+  const isTerminal = DELIVERY_TERMINAL.includes(status);
+  if (!isTerminal && !(status in DELIVERY_STATUS_RANK)) return false;
   const previous = (order.delivery_status ?? "").toLowerCase();
-  if (previous === status) return;
-  await updateOrderDelivery(order.id, {
-    delivery_status: status,
-    delivery_status_at: new Date().toISOString(),
-  });
+  if (previous === status) return false;
+  // Previous values this transition may claim from: anything earlier
+  // in the lifecycle (cancelled/failed may claim from any
+  // non-terminal state), plus null / legacy unknown values. Claiming
+  // against the stored value — not the caller's snapshot — is what
+  // makes concurrent/out-of-order events safe.
+  const known = [...Object.keys(DELIVERY_STATUS_RANK), "cancelled", "failed"];
+  const allowedPrevious = isTerminal
+    ? known.filter((s) => !DELIVERY_TERMINAL.includes(s))
+    : known.filter(
+        (s) =>
+          s in DELIVERY_STATUS_RANK &&
+          DELIVERY_STATUS_RANK[s] < DELIVERY_STATUS_RANK[status]
+      );
+  const { data: claimed, error } = await getServiceClient()
+    .from("orders")
+    .update({
+      delivery_status: status,
+      delivery_status_at: new Date().toISOString(),
+    })
+    .eq("id", order.id)
+    .or(
+      [
+        "delivery_status.is.null",
+        ...(allowedPrevious.length
+          ? [`delivery_status.in.(${allowedPrevious.join(",")})`]
+          : []),
+        `delivery_status.not.in.(${known.join(",")})`,
+      ].join(",")
+    )
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (/delivery_/i.test(error.message)) {
+      // Columns not migrated yet (stage3-schema.sql): fail soft and
+      // still send the text (pre-migration behavior).
+      console.warn(
+        "[delivery] orders.delivery_* columns missing — run supabase/stage3-schema.sql"
+      );
+    } else {
+      throw error;
+    }
+  } else if (!claimed) {
+    return false; // already there / terminal / regressed event
+  }
   if (status === "delivered" && previous !== "delivered") {
     try {
       await smsDeliveryDelivered(order);
@@ -701,6 +847,7 @@ export async function applyDeliveryStatus(
       console.error("[delivery] on-its-way SMS failed:", err);
     }
   }
+  return true;
 }
 
 /**
@@ -714,7 +861,7 @@ export async function saveDeliveryTrackingUrl(
   orderId: number,
   url: string | null | undefined
 ): Promise<void> {
-  if (!url || !url.startsWith("http")) return;
+  if (!url || !url.startsWith("https://")) return;
   try {
     const supabase = getServiceClient();
     await supabase
@@ -731,7 +878,7 @@ export async function saveTrackingUrlByExternalId(
   externalId: string,
   url: string | null | undefined
 ): Promise<void> {
-  if (!externalId || !url || !url.startsWith("http")) return;
+  if (!externalId || !url || !url.startsWith("https://")) return;
   try {
     const supabase = getServiceClient();
     await supabase
@@ -743,24 +890,26 @@ export async function saveTrackingUrlByExternalId(
   }
 }
 
-/** Finds the order for a DoorDash external id and applies a status. */
+/**
+ * Finds the order for a DoorDash external id and applies a status.
+ * False = no such order (webhook answers 200, nothing to retry);
+ * a database failure THROWS so the webhook can answer 500 and
+ * DoorDash retries instead of the status being lost.
+ */
 export async function applyDeliveryStatusByExternalId(
   externalId: string,
   rawStatus: string
 ): Promise<boolean> {
-  try {
-    const supabase = getServiceClient();
-    const { data, error } = await supabase
-      .from("orders")
-      .select("id, customer_phone, fulfillment, delivery_status, sms_consent, monthly_key, monthly_number")
-      .eq("delivery_external_id", externalId)
-      .maybeSingle();
-    if (error || !data) return false;
-    await applyDeliveryStatus(data as DeliveryOrderLike, rawStatus);
-    return true;
-  } catch {
-    return false;
-  }
+  const supabase = getServiceClient();
+  const { data, error } = await supabase
+    .from("orders")
+    .select("id, customer_phone, fulfillment, delivery_status, sms_consent, monthly_key, monthly_number")
+    .eq("delivery_external_id", externalId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return false;
+  await applyDeliveryStatus(data as DeliveryOrderLike, rawStatus);
+  return true;
 }
 
 /**
@@ -769,8 +918,12 @@ export async function applyDeliveryStatusByExternalId(
  * order_number, which is OUR order id), records the raw Shipday text
  * on shipday_status, and applies the canonical status through the
  * shared path (so the delivered SMS fires exactly once, as with
- * DoorDash). An order explicitly recorded as a DoorDash order is
- * never touched. Returns false when nothing matched.
+ * DoorDash). The order_number fallback only ever touches a PAID
+ * delivery order already recorded as Shipday's — never a house or
+ * DoorDash order that happens to share the number, and never an
+ * unpaid order Shipday was never sent. Returns false when nothing
+ * matched; a database failure THROWS so the webhook can answer 500
+ * and Shipday retries instead of the status being lost.
  */
 export async function applyShipdayStatus(input: {
   shipdayId: string;
@@ -778,59 +931,62 @@ export async function applyShipdayStatus(input: {
   rawStatus: string;
   canonical: string;
 }): Promise<boolean> {
-  try {
-    const supabase = getServiceClient();
-    let order: Record<string, unknown> | null = null;
-    if (input.shipdayId) {
-      const { data } = await supabase
-        .from("orders")
-        .select("id, customer_phone, fulfillment, delivery_status, delivery_provider, sms_consent, monthly_key, monthly_number")
-        .eq("shipday_order_id", input.shipdayId)
-        .maybeSingle();
-      order = (data as Record<string, unknown>) ?? null;
-    }
-    if (!order && input.orderNumber && /^\d+$/.test(input.orderNumber)) {
-      const { data } = await supabase
-        .from("orders")
-        .select("id, customer_phone, fulfillment, delivery_status, delivery_provider, sms_consent, monthly_key, monthly_number")
-        .eq("id", Number(input.orderNumber))
-        .maybeSingle();
-      const candidate = (data as Record<string, unknown>) ?? null;
-      if (
-        candidate &&
-        candidate.fulfillment === "delivery" &&
-        candidate.delivery_provider !== "doordash"
-      ) {
-        order = candidate;
-      }
-    }
-    if (!order) return false;
-    if (input.rawStatus) {
-      try {
-        await supabase
-          .from("orders")
-          .update({ shipday_status: `Shipday: ${input.rawStatus}`.slice(0, 200) })
-          .eq("id", order.id as number);
-      } catch {
-        /* the canonical status below is what matters */
-      }
-    }
-    await applyDeliveryStatus(
-      order as {
-        id: number;
-        customer_phone: string | null;
-        fulfillment: string;
-        delivery_status?: string | null;
-        sms_consent?: boolean | null;
-        monthly_key?: string | null;
-        monthly_number?: number | null;
-      },
-      input.canonical
-    );
-    return true;
-  } catch {
-    return false;
+  const supabase = getServiceClient();
+  const cols =
+    "id, customer_phone, fulfillment, payment_status, delivery_status, delivery_provider, shipday_status, sms_consent, monthly_key, monthly_number";
+  let order: Record<string, unknown> | null = null;
+  if (input.shipdayId) {
+    const { data, error } = await supabase
+      .from("orders")
+      .select(cols)
+      .eq("shipday_order_id", input.shipdayId)
+      .maybeSingle();
+    if (error) throw error;
+    order = (data as Record<string, unknown>) ?? null;
   }
+  if (!order && input.orderNumber && /^\d+$/.test(input.orderNumber)) {
+    const { data, error } = await supabase
+      .from("orders")
+      .select(cols)
+      .eq("id", Number(input.orderNumber))
+      .maybeSingle();
+    if (error) throw error;
+    const candidate = (data as Record<string, unknown>) ?? null;
+    if (
+      candidate &&
+      candidate.fulfillment === "delivery" &&
+      (candidate.payment_status === "paid" ||
+        candidate.payment_status === "test_paid") &&
+      (candidate.delivery_provider === "shipday" ||
+        (candidate.delivery_provider == null && candidate.shipday_status != null))
+    ) {
+      order = candidate;
+    }
+  }
+  if (!order) return false;
+  if (input.rawStatus) {
+    try {
+      await supabase
+        .from("orders")
+        .update({ shipday_status: `Shipday: ${input.rawStatus}`.slice(0, 200) })
+        .eq("id", order.id as number);
+    } catch {
+      /* the canonical status below is what matters */
+    }
+  }
+  await applyDeliveryStatus(
+    order as {
+      id: number;
+      customer_phone: string | null;
+      fulfillment: string;
+      delivery_status?: string | null;
+      sms_consent?: boolean | null;
+      monthly_key?: string | null;
+      monthly_number?: number | null;
+    },
+    input.canonical
+  );
+  return true;
 }
 
 /**
@@ -861,6 +1017,17 @@ export async function refreshDeliveryStatus(
       };
     }
   }
+  // Mock advance is a development simulation only: in production a
+  // missing DoorDash credential must never let staff (or a stale
+  // mock external id) walk a real paid order to "delivered" + SMS.
+  if (process.env.NODE_ENV === "production") {
+    return {
+      ok: false,
+      status: order.delivery_status ?? null,
+      error:
+        "DoorDash Drive is not configured, so there is no live status to refresh. Shipday/House orders update from their driver/webhook.",
+    };
+  }
   const next = mockNextStatus(order.delivery_status ?? "created");
   if (!next) return { ok: true, status: order.delivery_status ?? null };
   await applyDeliveryStatus(order, next);
@@ -883,24 +1050,40 @@ export async function registerHouseDelivery(order: {
   id: number;
   driver_token?: string | null;
 }): Promise<void> {
-  const patch: Record<string, unknown> = {
-    delivery_provider: "house",
-    delivery_status: "pending",
-    delivery_error: null,
-    delivery_status_at: new Date().toISOString(),
-  };
-  if (!order.driver_token) {
-    patch.driver_token = randomBytes(16).toString("hex");
-  }
   try {
     const supabase = getServiceClient();
-    let { error } = await supabase.from("orders").update(patch).eq("id", order.id);
-    if (error && /driver_token/i.test(error.message)) {
-      delete patch.driver_token;
-      ({ error } = await supabase.from("orders").update(patch).eq("id", order.id));
-    }
+    // Provider/error only — NEVER reset delivery_status here: an
+    // admin re-register of an out-for-delivery/delivered order used
+    // to flip it back to pending, after which it could be delivered
+    // (and texted) a second time.
+    const { error } = await supabase
+      .from("orders")
+      .update({ delivery_provider: "house", delivery_error: null })
+      .eq("id", order.id);
     if (error) {
       console.error("[delivery] house registration failed:", error.message);
+    }
+    // First registration starts at pending; later ones leave the
+    // lifecycle exactly where the driver put it.
+    await supabase
+      .from("orders")
+      .update({
+        delivery_status: "pending",
+        delivery_status_at: new Date().toISOString(),
+      })
+      .eq("id", order.id)
+      .is("delivery_status", null);
+    // Claim the driver token only if none exists yet, so concurrent
+    // registrations cannot overwrite a token already printed/shared.
+    if (!order.driver_token) {
+      const { error: tokenError } = await supabase
+        .from("orders")
+        .update({ driver_token: randomBytes(16).toString("hex") })
+        .eq("id", order.id)
+        .is("driver_token", null);
+      if (tokenError && !/driver_token/i.test(tokenError.message)) {
+        console.error("[delivery] driver token save failed:", tokenError.message);
+      }
     }
   } catch (err) {
     console.error("[delivery] house registration failed:", err);
@@ -952,6 +1135,9 @@ export async function getOrderByDriverToken(token: string): Promise<DriverOrder 
 export async function markHouseDelivered(token: string): Promise<boolean> {
   const order = await getOrderByDriverToken(token);
   if (!order) return false;
+  if (order.delivery_status === "cancelled" || order.delivery_status === "failed") {
+    return false;
+  }
   if (order.delivery_status !== "delivered") {
     await applyDeliveryStatus(
       {
@@ -1003,8 +1189,12 @@ export async function updateDriverLocation(
 ): Promise<{ ok: boolean; status?: string }> {
   const order = await getOrderByDriverToken(token);
   if (!order) return { ok: false };
-  if (order.delivery_status === "delivered") {
-    return { ok: true, status: "delivered" };
+  if (
+    order.delivery_status === "delivered" ||
+    order.delivery_status === "cancelled" ||
+    order.delivery_status === "failed"
+  ) {
+    return { ok: true, status: order.delivery_status };
   }
   try {
     const supabase = getServiceClient();

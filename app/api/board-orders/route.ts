@@ -29,6 +29,7 @@ interface BoardRow {
   created_at: string;
   monthly_key?: string | null;
   monthly_number?: number | null;
+  scheduled_for?: string | null;
 }
 
 export async function GET() {
@@ -42,13 +43,15 @@ export async function GET() {
   // internal id stays only as the row key. Pre-migration the first
   // query errors and we retry without the monthly columns.
   const baseCols = "id, kitchen_status, payment_status, fulfillment, created_at";
-  const monthlyCols = `${baseCols}, monthly_key, monthly_number`;
+  const monthlyCols = `${baseCols}, monthly_key, monthly_number, scheduled_for`;
 
   const runActiveQuery = async (cols: string) => {
     let query = supabase
       .from("orders")
       .select(cols)
-      .not("kitchen_status", "in", '("completed","cancelled")')
+      // 'cleared' is finished too — it used to leak back onto the TV
+      // as an active order after staff cleared it in the kitchen.
+      .not("kitchen_status", "in", '("completed","cancelled","cleared")')
       .order("created_at", { ascending: true })
       .limit(60);
     if (testMode) {
@@ -92,10 +95,21 @@ export async function GET() {
     kitchen_status: "ready",
   }));
 
-  const orders = [...((data ?? []) as unknown as BoardRow[]), ...doneAsReady]
+  // A future scheduled pickup is not "being prepared" yet — keep it
+  // off the TV until its time (it appears then, and auto-ready
+  // completes it 5 minutes after the scheduled time).
+  const activeNow = ((data ?? []) as unknown as BoardRow[]).filter(
+    (o) =>
+      !o.scheduled_for || new Date(o.scheduled_for).getTime() <= Date.now()
+  );
+  const orders = [...activeNow, ...doneAsReady]
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
     .map((o) => ({
-      ...o,
+      id: o.id,
+      kitchen_status: o.kitchen_status,
+      payment_status: o.payment_status,
+      fulfillment: o.fulfillment,
+      created_at: o.created_at,
       monthly_key: o.monthly_key ?? null,
       monthly_number: o.monthly_number ?? null,
       display_number: formatMonthlyOrderNumber(o),

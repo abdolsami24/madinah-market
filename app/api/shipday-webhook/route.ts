@@ -23,8 +23,9 @@
 // SHIPDAY_WEBHOOK_TOKEN in Vercel and the same token in Shipday's
 // dashboard); only development processes them unverified.
 //
-// The route ALWAYS answers 200 once a payload was understood or
-// safely ignored, so Shipday does not retry storms; it never throws.
+// The route answers 200 once a payload was understood or safely
+// ignored, so Shipday does not retry storms; a database failure
+// applying a real status answers 500 so Shipday retries it.
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
@@ -87,7 +88,9 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ ok: true, applied });
   } catch (err) {
+    // 500 = Shipday retries. Swallowing this lost the status for
+    // good — "delivered" is the last event, nothing follows it.
     console.error("[shipday-webhook] apply failed:", err);
-    return NextResponse.json({ ok: true, applied: false });
+    return NextResponse.json({ ok: false, applied: false }, { status: 500 });
   }
 }

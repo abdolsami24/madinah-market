@@ -53,6 +53,10 @@ export async function sendSms(to: string, body: string): Promise<boolean> {
       `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
       {
         method: "POST",
+        // A hung Twilio call must not hang its callers: the kitchen
+        // feed and the printer bridge both await the auto-ready
+        // sweep, which awaits this send.
+        signal: AbortSignal.timeout(10000),
         headers: {
           Authorization: `Basic ${auth}`,
           "Content-Type": "application/x-www-form-urlencoded",

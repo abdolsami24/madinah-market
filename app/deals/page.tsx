@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDbMenu } from "@/lib/menuDb";
-import { getDishPhotos, listPromotions } from "@/lib/admin";
+import { getDishPhotos, listPromotions, getUnavailableIds } from "@/lib/admin";
 import { formatCents } from "@/lib/menu";
 
 // Deals: the active promotions managed from /admin.
@@ -18,16 +18,20 @@ export const metadata = {
 };
 
 export default async function DealsPage() {
-  const [menu, photos, promos] = await Promise.all([
+  const [menu, photos, promos, unavailable] = await Promise.all([
     getDbMenu(),
     getDishPhotos(),
     listPromotions(true),
+    getUnavailableIds(),
   ]);
+  const freeSodaAvailable =
+    menu.items.some((m) => m.id === "can-soda") && !unavailable.has("can-soda");
   const byId = Object.fromEntries(menu.items.map((m) => [m.id, m]));
 
   return (
     <main className="wrap">
       <h2 className="category-title">🎁 Deals &amp; promotions</h2>
+      {freeSodaAvailable && (
       <div className="promo-box big">
         <div className="promo-text">
           <strong>🥤 FREE can soda, every day</strong>
@@ -41,6 +45,7 @@ export default async function DealsPage() {
           </span>
         </div>
       </div>
+      )}
       {promos.length === 0 ? (
         <div className="panel">
           <p>

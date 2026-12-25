@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured, verifyAdminUser } from "@/lib/supabase/server";
 import { sendDueGiftCards, type GiftCardRow } from "@/lib/giftCard";
+import { logAudit } from "@/lib/audit";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
@@ -22,7 +23,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!supabaseConfigured() || !(await verifyAdminUser(req)))
+  const admin = supabaseConfigured() ? await verifyAdminUser(req) : null;
+  if (!admin)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let body: Record<string, unknown>;
   try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Invalid" }, { status: 400 }); }
@@ -33,5 +35,6 @@ export async function POST(req: Request) {
     .eq("id", id).not("paid_at", "is", null).select("id").maybeSingle();
   if (error) return NextResponse.json({ error: "Could not update gift card." }, { status: 500 });
   if (!updated) return NextResponse.json({ error: "Gift card not found or not paid." }, { status: 404 });
+  await logAudit(admin.email ?? admin.id, `gift_card.${body.action}`, { id });
   return NextResponse.json({ ok: true });
 }

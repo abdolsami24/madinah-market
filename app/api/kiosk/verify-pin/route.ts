@@ -30,11 +30,10 @@ import {
   MAX_PIN_ATTEMPTS,
 } from "@/lib/kioskCheckin";
 import {
+  claimPinAttempt,
   getPinState,
   isValidPinFormat,
-  pinLockedUntil,
   pinMatches,
-  recordPinFailure,
   resetPinFailures,
 } from "@/lib/kioskPin";
 import { getProfile } from "@/lib/profiles";
@@ -80,14 +79,12 @@ export async function POST(req: Request) {
   const pin = body.pin;
 
   const supabase = getServiceClient();
-  // Server-side lockout (re-audit 2026-12-24): re-checking-in mints a
-  // fresh pending token with attempts=0, so the token counter alone
-  // never limited guessing. The profile-row lock does.
-  if ((await pinLockedUntil(supabase, claims.user_id)) > Date.now()) {
-    return bad(
-      "Too many tries — please continue as guest, or ask at the counter.",
-      401
-    );
+  // Staff/kitchen never get a kiosk session (same rule as check-in;
+  // re-checked here in case the role changed after the pending
+  // token was issued, or the profile row is unreadable).
+  const accountProfile = await getProfile(claims.user_id);
+  if (!accountProfile || accountProfile.role !== "customer") {
+    return bad(GENERIC, 403);
   }
   const pinState = await getPinState(supabase, claims.user_id);
   if (pinState.kind !== "set") {
@@ -95,9 +92,24 @@ export async function POST(req: Request) {
     // nothing to verify against — plain dead end, no oracle.
     return bad(EXPIRED, 401);
   }
+  // Server-side lockout (re-audit 2026-12-24, atomic 2026-12-25):
+  // re-checking-in mints a fresh pending token with attempts=0, so
+  // the token counter alone never limited guessing. Claim one of
+  // the 5 profile-row slots BEFORE testing the PIN — parallel
+  // guesses can no longer all slip past the lock check at once.
+  const claim = await claimPinAttempt(supabase, claims.user_id);
+  if (claim === "locked") {
+    return bad(
+      "Too many tries — please continue as guest, or ask at the counter.",
+      401
+    );
+  }
+  if (claim === "error") {
+    // Never test a PIN uncounted because the counter read failed.
+    return bad(GENERIC, 503);
+  }
 
   if (!pinMatches(pin, pinState.hash, pinState.salt)) {
-    await recordPinFailure(supabase, claims.user_id);
     // Wrong code: ~1s delay, then 401 with the attempt counter
     // bumped inside a fresh pending token (while attempts remain).
     await new Promise((r) => setTimeout(r, 1000));
@@ -125,7 +137,7 @@ export async function POST(req: Request) {
   await resetPinFailures(supabase, claims.user_id);
   // Correct: full session, same shape as a PIN-less check-in.
   const [profile, points] = await Promise.all([
-    getProfile(claims.user_id),
+    Promise.resolve(accountProfile),
     (async () => {
       try {
         return (await getPointsStatus(claims.user_id)).balance;

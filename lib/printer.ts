@@ -920,6 +920,71 @@ async function deleteKey(key: string): Promise<void> {
   if (error) throw error;
 }
 
+// ---- Pairing attempt gate (audit 2026-12-25) --------------------------------
+// The 5-wrong-codes burn used to be a read-modify-write counter on
+// the pairing row: N parallel guesses all read attempts=0 and all
+// wrote attempts=1, so the 6-digit code was brute-forceable online
+// inside its 15-minute window (the route's 1s delay does not
+// serialize parallel requests). A stolen pairing hands out print
+// jobs with customer names/phones/addresses and the house-driver
+// QR, so the cap must hold under concurrency. Each attempt first
+// INSERTs a uniquely-keyed reservation row (atomic) and only then
+// counts reservations for this pairing: at most 5 attempts can ever
+// observe a count <= 5, so at most 5 guesses are ever checked —
+// including a correct one arriving in the same parallel batch.
+// Over-cap reservations delete themselves, keeping storage bounded.
+const PAIRING_ATTEMPT_PREFIX = "printer_pairing_attempt:";
+export const PAIRING_MAX_ATTEMPTS = 5;
+
+async function reservePairingAttempt(codeHash: string): Promise<number> {
+  const supabase = getServiceClient();
+  const key = `${PAIRING_ATTEMPT_PREFIX}${codeHash}:${randomBytes(8).toString("hex")}`;
+  const { error } = await supabase
+    .from("site_settings")
+    .insert({ key, value: { at: new Date().toISOString() } });
+  if (error) throw new PrinterStoreReadError(PAIRING_KEY, error);
+  const { count, error: countError } = await supabase
+    .from("site_settings")
+    .select("key", { count: "exact", head: true })
+    .like("key", `${PAIRING_ATTEMPT_PREFIX}${codeHash}:%`);
+  if (countError) throw new PrinterStoreReadError(PAIRING_KEY, countError);
+  const total = count ?? PAIRING_MAX_ATTEMPTS + 1;
+  if (total > PAIRING_MAX_ATTEMPTS) {
+    // Over the cap: remove our own reservation so a flood cannot
+    // fill site_settings; the pairing itself is burned by the caller.
+    await supabase.from("site_settings").delete().eq("key", key);
+  }
+  return total;
+}
+
+async function clearPairingAttempts(codeHash?: string): Promise<void> {
+  try {
+    const supabase = getServiceClient();
+    await supabase
+      .from("site_settings")
+      .delete()
+      .like(
+        "key",
+        codeHash
+          ? `${PAIRING_ATTEMPT_PREFIX}${codeHash}:%`
+          : `${PAIRING_ATTEMPT_PREFIX}%`
+      );
+  } catch {
+    /* stale reservations are keyed by code hash; a fresh code has a
+       fresh hash, so leftovers can never block a new pairing */
+  }
+}
+
+/** Deletes the open pairing only if it is still the counted one. */
+async function burnPairing(codeHash: string): Promise<void> {
+  try {
+    const fresh = await getPrinterStore();
+    if (fresh.pairing?.code_hash === codeHash) await deleteKey(PAIRING_KEY);
+  } catch {
+    /* a leftover pairing still expires on its own */
+  }
+}
+
 export async function getPrinterStore(): Promise<PrinterStore> {
   const [tokenRaw, pairingRaw, stateRaw, configRaw] = await Promise.all([
     readKey(TOKEN_KEY),
@@ -1002,6 +1067,7 @@ export async function generatePairingCode(): Promise<{ code: string; expires_at:
   const code = newPairingCode();
   const expires_at = new Date(Date.now() + PAIRING_TTL_MS).toISOString();
   const pairing: PairingInfo = { code, code_hash: sha256Hex(code), expires_at };
+  await clearPairingAttempts();
   await writeKey(PAIRING_KEY, pairing);
   return { code, expires_at };
 }
@@ -1009,6 +1075,7 @@ export async function generatePairingCode(): Promise<{ code: string; expires_at:
 /** Revoke / re-pair: kills the token and clears all bridge state. */
 export async function revokeBridge(): Promise<void> {
   const store = await getPrinterStore();
+  await clearPairingAttempts();
   await deleteKey(TOKEN_KEY);
   await deleteKey(PAIRING_KEY);
   await deleteKey(STATE_KEY);
@@ -1062,9 +1129,15 @@ async function maxPaidOrderId(): Promise<number> {
 export async function setPrinterEnabled(enabled: boolean): Promise<void> {
   const store = await getPrinterStore();
   if (enabled && !store.config.enabled) {
-    const cutoff = cutoffAfterEnable(store.state, await maxPaidOrderId());
-    if (cutoff !== store.state.cutoff_order_id) {
-      await saveState({ ...store.state, cutoff_order_id: cutoff });
+    const maxId = await maxPaidOrderId();
+    // Re-read state before writing: a bridge sync/ack landing during
+    // the max-id query must not be overwritten with the stale state
+    // (that would resurrect the old cutoff and flood the printer
+    // with orders paid while OFF, and/or lose printed_ids).
+    const fresh = await getPrinterStore();
+    const cutoff = cutoffAfterEnable(fresh.state, maxId);
+    if (cutoff !== fresh.state.cutoff_order_id) {
+      await saveState({ ...fresh.state, cutoff_order_id: cutoff });
     }
   }
   await saveConfig({ ...store.config, enabled });
@@ -1099,7 +1172,9 @@ export async function queueReprint(
   if (!store.config.enabled) {
     throw new Error("Printer is off — turn it on in Admin → Operations");
   }
-  const pending = pendingReprints(store.state, store.config);
+  const pending = pendingReprints(store.state, store.config).filter(
+    (r) => Date.now() - Date.parse(r.requested_at) < 24 * 60 * 60 * 1000
+  );
   const existing = pending.find((r) => r.order_id === orderId);
   if (existing) return { id: existing.id, already_queued: true };
   if (pending.length >= REPRINT_QUEUE_CAP) {
@@ -1127,22 +1202,30 @@ export async function pairBridge(
   computerName: string
 ): Promise<{ token: string }> {
   const store = await getPrinterStore();
-  const check = pairingCheck(store.pairing, code, Date.now());
-  if (check === "none") {
+  if (!store.pairing) {
     throw new Error("No pairing code is open — generate one in Admin → Operations first.");
   }
-  if (check === "expired") {
+  if (Date.now() > Date.parse(store.pairing.expires_at)) {
     throw new Error("That pairing code has expired — generate a new one in Admin.");
   }
-  if (check === "mismatch") {
-    const attempts = (store.pairing?.attempts ?? 0) + 1;
-    if (attempts >= 5 || !store.pairing) {
-      await deleteKey(PAIRING_KEY);
+  // Reserve this attempt atomically BEFORE the code is checked, so
+  // parallel guesses cannot slip past the cap (see gate above). The
+  // correct code as attempt #6 is refused too — the window is burned.
+  const attemptNo = await reservePairingAttempt(store.pairing.code_hash);
+  if (attemptNo > PAIRING_MAX_ATTEMPTS) {
+    await burnPairing(store.pairing.code_hash);
+    throw new Error(
+      "Too many wrong pairing codes — that code is cancelled. Generate a new one in Admin."
+    );
+  }
+  const check = pairingCheck(store.pairing, code, Date.now());
+  if (check !== "ok") {
+    if (attemptNo >= PAIRING_MAX_ATTEMPTS) {
+      await burnPairing(store.pairing.code_hash);
       throw new Error(
         "Too many wrong pairing codes — that code is cancelled. Generate a new one in Admin."
       );
     }
-    await writeKey(PAIRING_KEY, { ...store.pairing, attempts });
     throw new Error("Wrong pairing code — check the six digits in Admin and try again.");
   }
   // Snapshot the cutoff BEFORE issuing the token (fail closed: if the
@@ -1155,6 +1238,13 @@ export async function pairBridge(
     throw new Error("Could not read the orders table — pairing stopped, try again.");
   }
 
+  // The pairing must still be the open one: an admin regenerate or
+  // revoke landing while this attempt was in flight cancels it —
+  // never issue a token for a code that is no longer open.
+  const fresh = await getPrinterStore();
+  if (fresh.pairing?.code_hash !== store.pairing.code_hash) {
+    throw new Error("That pairing code is no longer open — generate a new one in Admin.");
+  }
   const token = randomBytes(32).toString("hex");
   const now = new Date().toISOString();
   await writeKey(TOKEN_KEY, sha256Hex(token));

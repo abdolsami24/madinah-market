@@ -917,10 +917,10 @@ export default function Kiosk({
                   </div>
                 ))}
               </div>
-              {cart.length > 0 && <FreeSodaPromo subtotalCents={subtotal} />}
+              {cart.length > 0 && !unavailable.has("can-soda") && <FreeSodaPromo subtotalCents={subtotal} />}
               {cart.length > 0 && (
                 <CompleteMeal
-                  items={completeMealItems(menu, cart, unavailable, subtotal >= 5000)}
+                  items={completeMealItems(menu, cart, unavailable, subtotal >= 5000 && !unavailable.has("can-soda"))}
                   photoOf={photoOf}
                   onAdd={(item) => {
                     bumpActivity();
@@ -973,7 +973,7 @@ export default function Kiosk({
                   <span>Subtotal</span>
                   <span>{formatCents(subtotal)}</span>
                 </div>
-                {freeSodaState(subtotal) === "earned" && (
+                {freeSodaState(subtotal) === "earned" && !unavailable.has("can-soda") && (
                   <div>
                     <span>🥤 2 FREE Can Soda</span>
                     <span>$0.00</span>

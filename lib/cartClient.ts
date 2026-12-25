@@ -27,14 +27,39 @@ export function loadCart(): CartLine[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as CartLine[];
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((l) => l && typeof l.id === "string" && Number(l.qty) > 0)
-      .map((l) => ({
+    const merged = new Map<string, CartLine>();
+    for (const l of parsed) {
+      if (!l || typeof l.id !== "string" || !l.id || !(Number(l.qty) > 0)) continue;
+      const line: CartLine = {
         id: l.id,
         qty: Math.min(Math.floor(Number(l.qty)) || 1, 50),
-        options: Array.isArray(l.options) ? l.options : [],
-        instructions: typeof l.instructions === "string" ? l.instructions : "",
-      }));
+        // Malformed stored options (old version / tampered storage)
+        // must not crash the storefront render.
+        options: Array.isArray(l.options)
+          ? l.options
+              .filter(
+                (o) =>
+                  o &&
+                  typeof o.group === "string" &&
+                  typeof o.name === "string"
+              )
+              .map((o) => ({
+                group: o.group,
+                name: o.name,
+                price_delta_cents: Number.isFinite(Number(o.price_delta_cents))
+                  ? Math.max(0, Math.floor(Number(o.price_delta_cents)))
+                  : 0,
+              }))
+          : [],
+        instructions:
+          typeof l.instructions === "string" ? l.instructions.slice(0, 200) : "",
+      };
+      const key = lineKey(line);
+      const existing = merged.get(key);
+      if (existing) existing.qty = Math.min(existing.qty + line.qty, 50);
+      else merged.set(key, line);
+    }
+    return [...merged.values()];
   } catch {
     return [];
   }

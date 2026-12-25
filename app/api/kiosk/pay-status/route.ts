@@ -69,22 +69,39 @@ export async function GET(req: Request) {
       display_number: formatMonthlyOrderNumber(order),
     });
   }
-  if (
+  const cleared =
     order.kitchen_status === "cleared" ||
-    order.kitchen_status === "cancelled"
-  ) {
-    return NextResponse.json({ pay_status: "cancelled", order_id: orderId });
-  }
+    order.kitchen_status === "cancelled";
 
-  // Still awaiting: ask Square (webhook-late safety net).
+  // Ask Square before believing "cleared" (webhook-late safety net):
+  // a timeout/cancel can clear the row a moment before Square
+  // reports COMPLETED, and the money WAS taken — that order must
+  // finalize, never read as cancelled.
   if (order.square_checkout_id && squareEnvConfigured()) {
     try {
       const checkout = await getTerminalCheckout(order.square_checkout_id);
       if (checkout.status === "COMPLETED") {
-        await finalizeSquareOrder(orderId, checkout.payment_ids[0] ?? null);
+        const done = await finalizeSquareOrder(
+          orderId,
+          checkout.payment_ids[0] ?? null,
+          checkout.amount_cents ?? null
+        );
         // Re-read so the kiosk done screen shows the monthly number
-        // markOrderPaid just assigned.
+        // markOrderPaid just assigned — and only say "paid" when the
+        // order really flipped. A failed finalize keeps polling
+        // (the webhook retry is the other safety net).
         const fresh = await getSquareOrder(orderId).catch(() => null);
+        if (
+          !done ||
+          (fresh &&
+            fresh.payment_status !== "paid" &&
+            fresh.payment_status !== "test_paid")
+        ) {
+          return NextResponse.json({
+            pay_status: "awaiting",
+            order_id: orderId,
+          });
+        }
         return NextResponse.json({
           pay_status: "paid",
           order_id: orderId,
@@ -106,11 +123,25 @@ export async function GET(req: Request) {
           order_id: orderId,
         });
       }
+      if (cleared) {
+        return NextResponse.json({
+          pay_status: "cancelled",
+          order_id: orderId,
+        });
+      }
     } catch (err) {
       // Square unreachable for this poll — the webhook may still
       // land; the kiosk keeps waiting until its own countdown ends.
       console.warn("[kiosk] pay-status Square check failed:", err);
+      if (cleared) {
+        return NextResponse.json({
+          pay_status: "cancelled",
+          order_id: orderId,
+        });
+      }
     }
+  } else if (cleared) {
+    return NextResponse.json({ pay_status: "cancelled", order_id: orderId });
   }
   return NextResponse.json({ pay_status: "awaiting", order_id: orderId });
 }

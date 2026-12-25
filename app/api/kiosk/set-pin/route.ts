@@ -19,7 +19,8 @@ import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
 import { isKioskUnlocked } from "@/lib/kioskLock";
 import { verifyCheckinRequest, verifyCheckinToken } from "@/lib/kioskCheckin";
-import { isValidPinFormat, storePin } from "@/lib/kioskPin";
+import { isValidPinFormat, resetPinFailures, storePin } from "@/lib/kioskPin";
+import { getProfile } from "@/lib/profiles";
 
 export const dynamic = "force-dynamic";
 
@@ -56,10 +57,18 @@ export async function POST(req: Request) {
   if (!isValidPinFormat(body.pin)) {
     return bad("Please choose a 4-digit code.");
   }
+  // Customer accounts only (audit 2026-12-25), same as check-in.
+  const profile = await getProfile(claims.user_id);
+  if (!profile || profile.role !== "customer") {
+    return bad("Your check-in session expired — please check in again.", 401);
+  }
 
-  const stored = await storePin(getServiceClient(), claims.user_id, body.pin);
+  const supabase = getServiceClient();
+  const stored = await storePin(supabase, claims.user_id, body.pin);
   if (!stored) {
     return bad(NOT_AVAILABLE, 503);
   }
+  // A fresh code starts with a clean lockout counter.
+  await resetPinFailures(supabase, claims.user_id);
   return NextResponse.json({ ok: true });
 }

@@ -14,6 +14,7 @@ import {
   listDevices,
   saveSquareDeviceId,
   squareEnvConfigured,
+  squareLocationId,
   type SquareDeviceCode,
 } from "@/lib/square";
 import { logAudit } from "@/lib/audit";
@@ -39,8 +40,15 @@ export async function POST(req: Request) {
   }
   try {
     const devices = await listDevices();
+    // Only a Terminal paired to THIS store's location may become
+    // the kiosk's device — a paired Terminal at another location
+    // would take the kiosk's payments on the wrong counter.
+    const locationId = squareLocationId();
     const terminal = devices.find(
-      (d) => d.product_type === "TERMINAL_API" && d.status === "PAIRED"
+      (d) =>
+        d.product_type === "TERMINAL_API" &&
+        d.status === "PAIRED" &&
+        (!d.location_id || d.location_id === locationId)
     );
     let savedId = terminal?.id ?? null;
     if (savedId) {

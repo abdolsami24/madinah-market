@@ -18,9 +18,9 @@
 //   payment.updated — belt-and-braces: a COMPLETED payment whose id
 //     we already stored on an order also finalizes it (the checkout
 //     event normally beats it here; finalize is idempotent anyway).
-// Every other event type is acknowledged and ignored. Always 200
-// fast on accepted events — Square retries non-2xx deliveries, and
-// finalize/clear are idempotent, so a retry is harmless.
+// Every other event type is acknowledged and ignored. Accepted
+// events answer 200; a finalize/clear failure answers 500 so
+// Square retries (finalize/clear are idempotent).
 
 import { NextResponse } from "next/server";
 import {
@@ -45,10 +45,12 @@ interface SquareWebhookEvent {
         status?: string;
         payment_ids?: string[];
         reference_id?: string;
+        amount_money?: { amount?: number; currency?: string };
       };
       payment?: {
         id?: string;
         status?: string;
+        amount_money?: { amount?: number; currency?: string };
       };
     };
   };
@@ -89,11 +91,26 @@ export async function POST(req: Request) {
           status: raw.status,
           payment_ids: raw.payment_ids ?? [],
           reference_id: raw.reference_id ?? null,
+          amount_cents:
+            raw.amount_money?.currency === "USD" &&
+            typeof raw.amount_money.amount === "number"
+              ? raw.amount_money.amount
+              : null,
         };
         const orderId = await findOrderForCheckout(checkout);
         if (orderId) {
           if (checkout.status === "COMPLETED") {
-            await finalizeSquareOrder(orderId, checkout.payment_ids[0] ?? null);
+            const done = await finalizeSquareOrder(
+              orderId,
+              checkout.payment_ids[0] ?? null,
+              checkout.amount_cents ?? null
+            );
+            if (!done) {
+              // Money was taken but the order did not flip: 500 so
+              // Square retries (finalize is idempotent). Kiosk
+              // polling stops after 120s and cannot cover this.
+              return NextResponse.json({ ok: false }, { status: 500 });
+            }
           } else if (
             checkout.status === "CANCELED" ||
             checkout.status === "FAILED"
@@ -104,7 +121,9 @@ export async function POST(req: Request) {
             // square_checkout_id, and pay-status then only sees the
             // cleared row). Same order as pay-cancel / pay-status.
             await restoreGiftForOrder(orderId);
-            await clearSquareOrder(orderId);
+            if (!(await clearSquareOrder(orderId))) {
+              return NextResponse.json({ ok: false }, { status: 500 });
+            }
           }
         } else {
           console.warn(
@@ -122,19 +141,33 @@ export async function POST(req: Request) {
             .eq("square_payment_id", payment.id)
             .maybeSingle();
           if (data) {
-            await finalizeSquareOrder((data as { id: number }).id, payment.id);
+            const done = await finalizeSquareOrder(
+              (data as { id: number }).id,
+              payment.id,
+              payment.amount_money?.currency === "USD" &&
+                typeof payment.amount_money.amount === "number"
+                ? payment.amount_money.amount
+                : null
+            );
+            if (!done) {
+              return NextResponse.json({ ok: false }, { status: 500 });
+            }
           }
-        } catch {
+        } catch (err) {
           // square columns not migrated yet — the checkout event is
-          // the driver; this path simply has nothing to do.
+          // the driver; this path simply has nothing to do. Any
+          // other failure asks Square to retry.
+          const msg = err instanceof Error ? err.message : "";
+          if (!/square_/i.test(msg)) throw err;
         }
       }
     }
   } catch (err) {
-    // A handler error must not turn into a Square retry storm:
-    // finalize/clear are idempotent and the kiosk's polling covers
-    // anything missed here. Log and acknowledge.
+    // 500 = Square retries on its own schedule; finalize/clear are
+    // idempotent, so a retry is harmless — while acknowledging a
+    // failure could strand a paid order unpaid forever.
     console.error("[square] webhook handling failed:", err);
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
 }

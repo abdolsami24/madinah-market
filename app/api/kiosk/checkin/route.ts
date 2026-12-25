@@ -64,7 +64,56 @@ const last10 = (v: string | null | undefined) =>
 async function findUserByPhone(
   supabase: SupabaseClient,
   digits10: string
-): Promise<User | null> {
+): Promise<{ user: User | null; ambiguous: boolean }> {
+  // 0) Normalized profile phone (audit 2026-12-25;
+  // supabase/security-fix-2026-12-25.sql adds the generated
+  // phone_normalized column + unique index). Exact indexed lookup
+  // instead of scanning profiles, and duplicates are detectable:
+  // two profiles claiming one number must never resolve to
+  // whichever row happens to come first — that handed one
+  // customer's session to whoever typed the shared number.
+  let normalizedUsable = false;
+  try {
+    const { data: profs, error } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("phone_normalized", digits10)
+      .limit(2);
+    if (!error) {
+      normalizedUsable = true;
+      if ((profs ?? []).length > 1) {
+        // Pre-unique-index duplicates: only the account whose AUTH
+        // phone is this number (the kiosk-created owner) may win;
+        // profile-only claims against it are ignored. Anything
+        // else is ambiguous and refused below.
+        for (const p of profs ?? []) {
+          const { data } = await supabase.auth.admin.getUserById(
+            p.id as string
+          );
+          if (data?.user && last10(data.user.phone) === digits10) {
+            return { user: data.user, ambiguous: false };
+          }
+        }
+        return { user: null, ambiguous: true };
+      }
+      if ((profs ?? []).length === 1) {
+        const { data } = await supabase.auth.admin.getUserById(
+          profs![0].id as string
+        );
+        // A profile claiming a number that belongs to a DIFFERENT
+        // auth phone is a bogus claim — fall through to the
+        // authoritative auth lookup instead of honoring it.
+        if (
+          data?.user &&
+          (!data.user.phone || last10(data.user.phone) === digits10)
+        ) {
+          return { user: data.user, ambiguous: false };
+        }
+      }
+    }
+  } catch {
+    // Column not migrated yet — legacy lookups below.
+  }
   // 1) Auth phone (authoritative).
   try {
     for (let page = 1; page <= 10; page++) {
@@ -74,28 +123,37 @@ async function findUserByPhone(
       });
       if (error || !data) break;
       const hit = data.users.find((u) => last10(u.phone) === digits10);
-      if (hit) return hit;
+      if (hit) return { user: hit, ambiguous: false };
       if (data.users.length < 1000) break;
     }
   } catch {
     // Fall through to the profile lookup.
   }
-  // 2) Profile phone (website customers who saved their number).
-  try {
-    const { data: profs } = await supabase
-      .from("profiles")
-      .select("id, phone")
-      .not("phone", "is", null)
-      .limit(1000);
-    const match = (profs ?? []).find((p) => last10(p.phone as string) === digits10);
-    if (match) {
-      const { data } = await supabase.auth.admin.getUserById(match.id as string);
-      if (data?.user) return data.user;
+  // 2) Profile phone scan — only until phone_normalized exists
+  // (the exact lookup above covers every saved number after that).
+  // Duplicates are ambiguous here too, never first-row-wins.
+  if (!normalizedUsable) {
+    try {
+      const { data: profs } = await supabase
+        .from("profiles")
+        .select("id, phone")
+        .not("phone", "is", null)
+        .limit(1000);
+      const matches = (profs ?? []).filter(
+        (p) => last10(p.phone as string) === digits10
+      );
+      if (matches.length > 1) return { user: null, ambiguous: true };
+      if (matches.length === 1) {
+        const { data } = await supabase.auth.admin.getUserById(
+          matches[0].id as string
+        );
+        if (data?.user) return { user: data.user, ambiguous: false };
+      }
+    } catch {
+      // Treated as not-found below.
     }
-  } catch {
-    // Treated as not-found below.
   }
-  return null;
+  return { user: null, ambiguous: false };
 }
 
 export async function POST(req: Request) {
@@ -125,7 +183,14 @@ export async function POST(req: Request) {
   const supabase = getServiceClient();
   let user: User | null = null;
   try {
-    user = await findUserByPhone(supabase, digits);
+    const found = await findUserByPhone(supabase, digits);
+    if (found.ambiguous) {
+      // Two accounts claim this number — never guess which one
+      // gets the session. Guest ordering still works.
+      console.error("[kiosk/checkin] ambiguous phone claim refused");
+      return bad(GENERIC, 409);
+    }
+    user = found.user;
     if (!user) {
       // Not found: a short, even delay (no fast oracle for which
       // numbers have accounts), then open the account.
@@ -157,14 +222,36 @@ export async function POST(req: Request) {
   // otherwise get a session as that account (name, points, recent
   // orders, set-PIN). The token never granted Admin, but the
   // impersonation itself is closed here.
-  if (profile && profile.role !== "customer") {
+  // Fail closed (audit 2026-12-25): an unreadable/missing profile
+  // used to skip this check entirely (profile && ...), so a DB
+  // hiccup could mint a session for a staff account.
+  if (!profile || profile.role !== "customer") {
     return bad(GENERIC, 403);
+  }
+  // Remember the number on the profile (when none is saved) so
+  // the next check-in resolves by the indexed normalized lookup
+  // instead of paging the whole auth user list. Best-effort: a
+  // unique-index conflict just means another account claimed it.
+  if (!profile.phone) {
+    await supabase
+      .from("profiles")
+      .update({ phone: e164 })
+      .eq("id", user.id)
+      .is("phone", null)
+      .then(
+        () => {},
+        () => {}
+      );
   }
 
   // PIN gate: an account with a code gets only the pending token —
   // no name, no points, nothing the full token unlocks — until
-  // /api/kiosk/verify-pin confirms the code.
+  // /api/kiosk/verify-pin confirms the code. A PIN read ERROR
+  // refuses check-in; it must never read as "no PIN set".
   const pinState = await getPinState(supabase, user.id);
+  if (pinState.kind === "error") {
+    return bad(GENERIC, 503);
+  }
   if (pinState.kind === "set") {
     const pending_token = issuePendingToken({ id: user.id, phone: e164 });
     if (!pending_token) {

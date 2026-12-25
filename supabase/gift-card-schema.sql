@@ -36,7 +36,7 @@ alter table public.gift_card_redemptions enable row level security;
 
 -- Atomic redemption: row lock prevents double-spend races.
 create or replace function public.redeem_gift_card(p_code text, p_amount integer, p_order_id bigint)
-returns table(applied_cents integer, balance_cents integer) language plpgsql security definer as $$
+returns table(applied_cents integer, balance_cents integer) language plpgsql security definer set search_path = public as $$
 #variable_conflict use_column
 declare card public.gift_cards; applied integer;
 begin
@@ -58,7 +58,7 @@ begin
 end $$;
 
 create or replace function public.restore_gift_card_for_order(p_order_id bigint)
-returns integer language plpgsql security definer as $$
+returns integer language plpgsql security definer set search_path = public as $$
 declare r public.gift_card_redemptions;
 begin
   select * into r from public.gift_card_redemptions gr where gr.order_id = p_order_id and gr.status='reserved' for update;
@@ -70,7 +70,7 @@ begin
 end $$;
 
 create or replace function public.apply_gift_card_for_order(p_order_id bigint)
-returns void language sql security definer as $$
+returns void language sql security definer set search_path = public as $$
   update public.gift_card_redemptions gr set status='applied'
   where gr.order_id = p_order_id and gr.status='reserved';
 $$;

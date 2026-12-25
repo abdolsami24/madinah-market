@@ -23,6 +23,7 @@ import { buildLines, computeTotals, computeTipCents } from "@/lib/pricing";
 import { verifyQuoteForCheckout, getDeliverySettings, markupFor } from "@/lib/delivery";
 import { geocodeAddress, milesBetween, restaurantCoords } from "@/lib/geocode";
 import { shipdayRateCents } from "@/lib/deliveryPricing";
+import { shipdayConfigured } from "@/lib/shipday";
 import { getFeeSettings } from "@/lib/fees";
 import {
   computeServiceFeeCents,
@@ -115,11 +116,10 @@ export async function POST(req: Request) {
   }
 
   let lines;
+  const pricingMenu = await getPricingMenuById();
   try {
-    lines = buildLines(
-      body.items as { id: string; qty: number }[],
-      await getPricingMenuById()
-    );  } catch (err) {
+    lines = buildLines(body.items as { id: string; qty: number }[], pricingMenu);
+  } catch (err) {
     return bad(err instanceof Error ? err.message : "Invalid cart");
   }
 
@@ -132,7 +132,11 @@ export async function POST(req: Request) {
   // Free-soda promo (Sami): server adds "2 FREE Can Soda" $0 at
   // $50+ pickup/curbside, "3 FREE Can Soda" at $100+ delivery —
   // never from the client. Subtotal/totals unchanged.
-  lines = applyFreeSodaPromo(lines, fulfillment);
+  lines = applyFreeSodaPromo(
+    lines,
+    fulfillment,
+    !!pricingMenu["can-soda"] && !unavailable.has("can-soda")
+  );
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -163,7 +167,10 @@ export async function POST(req: Request) {
       if (
         deliverySettings.shipday_enabled &&
         !deliverySettings.house_enabled &&
-        !deliverySettings.doordash_enabled
+        !deliverySettings.doordash_enabled &&
+        // Fail closed: without the Shipday key dispatch can only
+        // record "not sent" — never sell that delivery.
+        (shipdayConfigured() || process.env.NODE_ENV !== "production")
       ) {
         // Shipday-only fallback for older storefront builds that
         // never quote: Shipday is distance-priced at the DoorDash
@@ -196,9 +203,17 @@ export async function POST(req: Request) {
         return bad("Please wait for the delivery fee quote, then place your order again.");
       }
     } else {
-      const check = await verifyQuoteForCheckout(quoteId, delivery_address);
+      const check = await verifyQuoteForCheckout(
+        quoteId,
+        delivery_address,
+        computeTipCents(
+          subtotal,
+          typeof body.tip_percent === "number" ? body.tip_percent : undefined,
+          typeof body.tip_custom_cents === "number" ? body.tip_custom_cents : undefined
+        )
+      );
       if (!check.ok) {
-        if (check.reason === "expired") {
+        if (check.reason === "expired" || check.reason === "used") {
           // The storefront re-quotes and shows the new total; the
           // customer must confirm it before paying — never charge a
           // silently changed fee.
@@ -280,13 +295,22 @@ export async function POST(req: Request) {
   // subtotal. The client's numbers are never trusted.
   let discount_cents = 0;
   let points_redeemed = 0;
-  if (body.use_points === true && customerUser) {
+  if (body.use_points === true) {
+    // The customer explicitly ticked Use my points: never silently
+    // charge full price (or extra gift-card balance on a $0-due
+    // order) because the session expired or the month re-locked
+    // after the preview was shown.
+    if (!customerUser) {
+      return bad("Please sign in again to use your points, or untick Use my points.", 401);
+    }
     try {
       const status = await getPointsStatus(customerUser.id);
       // Unlock rule (2026-11-23): points spend only in a month where
       // the customer has already spent $100+ on paid orders (this
-      // order doesn't count yet — it isn't paid). Locked points
-      // simply don't apply; the order proceeds without a discount.
+      // order doesn't count yet — it isn't paid).
+      if (!status.unlocked) {
+        return bad("Your points are locked this month — untick Use my points to continue without the discount.");
+      }
       if (status.unlocked) {
         const redemption = redemptionFor(status.balance, subtotal);
         discount_cents = redemption.discount_cents;
@@ -324,6 +348,11 @@ export async function POST(req: Request) {
     const bal = await checkGiftBalance(giftCode);
     if (!bal || bal.status !== "active" || bal.balance_cents <= 0)
       return bad("Gift card code is not valid or has no balance.");
+    // A partial gift tender must leave $0 or >= Stripe's $0.50
+    // minimum; reject before creating the order instead of
+    // reserving nothing and blaming the code.
+    if (totals.total_cents < 50 && bal.balance_cents < totals.total_cents)
+      return bad("Order total is too small to pay by card. Please add an item.");
   }
   const source = websiteOrderSource(req.headers.get("user-agent"));
   const supabase = getServiceClient();
@@ -470,7 +499,7 @@ export async function POST(req: Request) {
     const want = (bal2?.balance_cents ?? 0) >= totals.total_cents ? totals.total_cents
       : Math.min(bal2?.balance_cents ?? 0, totals.total_cents - 50);
     try { gift_cents = await redeemGiftForOrder(giftCode, Math.max(want, 0), orderId); }
-    catch (err) { return bad(err instanceof Error ? err.message : "Gift card failed"); }
+    catch (err) { await restoreGiftForOrder(orderId).catch(() => {}); return bad(err instanceof Error ? err.message : "Gift card failed"); }
     if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
   }
   const due_cents = totals.total_cents - gift_cents;
@@ -489,7 +518,20 @@ export async function POST(req: Request) {
     }
   }
   if (due_cents === 0) {
-    await markOrderPaid(orderId, "paid");
+    try {
+      await markOrderPaid(orderId, "paid");
+    } catch (err) {
+      // If the paid flip landed before the failure, the order IS
+      // paid — say so instead of inviting a duplicate reorder.
+      const { data: fresh } = await supabase
+        .from("orders").select("payment_status").eq("id", orderId).maybeSingle();
+      if (fresh?.payment_status !== "paid" && fresh?.payment_status !== "test_paid") {
+        console.error("[checkout] gift-paid finalize failed:", err);
+        if (gift_cents > 0) await restoreGiftForOrder(orderId).catch(() => {});
+        await refundPointsForOrder(orderId).catch(() => {});
+        return bad("Payment could not be completed. Please try again.", 502);
+      }
+    }
     return NextResponse.json({ paid: true, order_id: orderId, gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines) });
   }
   if (due_cents < 50) {

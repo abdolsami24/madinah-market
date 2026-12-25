@@ -2,7 +2,7 @@
 // GET  /api/gift-card?code=... — balance check. GET without code — ready?
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
-import { getStripe, siteUrl, stripeConfigured } from "@/lib/stripe";
+import { getStripe, siteUrl, stripeConfigured, stripeMissingInProduction } from "@/lib/stripe";
 import { GIFT_DESIGNS, checkGiftBalance, giftCardsReady, newGiftCode, normalizeCode, sendDueGiftCards } from "@/lib/giftCard";
 import { denverParts } from "@/lib/hours";
 
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   if (!supabaseConfigured() || !(await giftCardsReady()))
     return bad("Gift cards are coming soon. Please call us at 720-763-0786.", 503);
-  if (!stripeConfigured()) return bad("Gift card payment is not configured yet. Please call us at 720-763-0786.", 503);
+  if (!stripeConfigured() || stripeMissingInProduction()) return bad("Gift card payment is not configured yet. Please call us at 720-763-0786.", 503);
   let body: Record<string, unknown>;
   try { body = (await req.json()) as Record<string, unknown>; } catch { return bad("Invalid request"); }
   const design = String(body.design ?? "madinah-food");

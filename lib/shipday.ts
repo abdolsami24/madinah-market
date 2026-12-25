@@ -144,15 +144,29 @@ async function recordShipdayOutcome(orderId: number, outcome: ShipdayOutcome): P
     if (outcome.delivery_provider !== undefined) {
       deliveryPatch.delivery_provider = outcome.delivery_provider;
     }
-    if (outcome.delivery_status !== undefined) {
-      deliveryPatch.delivery_status = outcome.delivery_status;
-      deliveryPatch.delivery_status_at = new Date().toISOString();
-    }
     if (outcome.delivery_error !== undefined) {
       deliveryPatch.delivery_error = outcome.delivery_error;
     }
     if (Object.keys(deliveryPatch).length > 0) {
       const { error } = await supabase.from("orders").update(deliveryPatch).eq("id", orderId);
+      if (error) {
+        console.warn(
+          "[shipday] orders.delivery_* columns missing — run supabase/stage3-schema.sql"
+        );
+      }
+    }
+    if (outcome.delivery_status !== undefined) {
+      // Conditional: a webhook may already have advanced the status
+      // past created/pending before this record lands — never
+      // regress it.
+      const { error } = await supabase
+        .from("orders")
+        .update({
+          delivery_status: outcome.delivery_status,
+          delivery_status_at: new Date().toISOString(),
+        })
+        .eq("id", orderId)
+        .or("delivery_status.is.null,delivery_status.in.(pending,created)");
       if (error) {
         console.warn(
           "[shipday] orders.delivery_* columns missing — run supabase/stage3-schema.sql"
@@ -166,6 +180,55 @@ async function recordShipdayOutcome(orderId: number, outcome: ShipdayOutcome): P
 
 export interface ShipdayDispatchOrder extends ShipdayOrder {
   payment_status: string;
+}
+
+async function claimShipdayDispatch(
+  orderId: number
+): Promise<{ ok: boolean; already?: boolean; status: string }> {
+  try {
+    const supabase = getServiceClient();
+    const { data, error } = await supabase
+      .from("orders")
+      .select("shipday_order_id, shipday_status")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (error || !data) {
+      return { ok: false, status: "error: could not claim Shipday dispatch" };
+    }
+    const row = data as {
+      shipday_order_id: string | null;
+      shipday_status: string | null;
+    };
+    if (row.shipday_order_id || row.shipday_status === "sent") {
+      return { ok: false, already: true, status: "already sent" };
+    }
+    const current = row.shipday_status ?? null;
+    if (current?.startsWith("dispatching:")) {
+      const claimedAt = Date.parse(current.slice("dispatching:".length));
+      if (Number.isFinite(claimedAt) && Date.now() - claimedAt < 3 * 60000) {
+        return { ok: false, status: "dispatch already in progress" };
+      }
+    }
+    let flip = supabase
+      .from("orders")
+      .update({ shipday_status: `dispatching:${new Date().toISOString()}` })
+      .eq("id", orderId)
+      .is("shipday_order_id", null);
+    flip =
+      current === null
+        ? flip.is("shipday_status", null)
+        : flip.eq("shipday_status", current);
+    const { data: claimed, error: flipError } = await flip
+      .select("id")
+      .maybeSingle();
+    if (flipError) {
+      return { ok: false, status: "error: could not claim Shipday dispatch" };
+    }
+    if (!claimed) return { ok: false, status: "dispatch already in progress" };
+    return { ok: true, status: "claimed" };
+  } catch {
+    return { ok: false, status: "error: could not claim Shipday dispatch" };
+  }
 }
 
 /**
@@ -190,6 +253,13 @@ export async function dispatchShipdayForOrder(
     });
     return { ok: true, status: "test mode — not sent" };
   }
+  // Claim the dispatch atomically (audit 2026-12-25): markOrderPaid
+  // plus an admin Retry double-click used to both POST to Shipday
+  // (no idempotency key there) and could send two drivers. The
+  // claim is a compare-and-swap on shipday_status; a claim older
+  // than 3 minutes is treated as crashed and may be reclaimed.
+  const claim = await claimShipdayDispatch(order.id);
+  if (!claim.ok) return { ok: claim.already === true, status: claim.status };
   const result = await dispatchToShipday(order);
   await recordShipdayOutcome(order.id, {
     shipday_order_id: result.shipday_order_id ?? undefined,

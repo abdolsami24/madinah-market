@@ -118,6 +118,12 @@ export function buildLines(
       typeof raw?.instructions === "string" ? raw.instructions.trim().slice(0, 200) : "";
     const optionsTotal = options.reduce((s, o) => s + o.price_delta_cents, 0);
     const unitWithOptions = menuItem.price_cents + optionsTotal;
+    // A corrupt menu/option price must never create a negative line
+    // (it would silently discount the rest of the order at Stripe,
+    // where negative lines are dropped from the session).
+    if (!Number.isFinite(unitWithOptions) || unitWithOptions < 0) {
+      throw new Error(`Invalid price for ${menuItem.name}`);
+    }
     const key = `${id}||${optionsSignature(options)}||${instructions}`;
     const existing = merged.get(key);
     if (existing) {

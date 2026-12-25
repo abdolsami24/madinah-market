@@ -91,9 +91,14 @@ export function hasFreeSoda(lines: { id: string }[]): boolean {
  */
 export function applyFreeSodaPromo(
   lines: OrderLine[],
-  fulfillment: string
+  fulfillment: string,
+  canSodaAvailable = true
 ): OrderLine[] {
   const base = lines.filter((l) => !FREE_SODA_IDS.includes(l.id));
+  // Never promise soda the kitchen has marked sold out (or removed
+  // from the menu): the ticket line would force a substitution or a
+  // refusal at pickup.
+  if (!canSodaAvailable) return base;
   const offer = freeSodaOffer(fulfillment);
   const subtotal = base.reduce((s, l) => s + l.line_total_cents, 0);
   if (subtotal < offer.threshold_cents) return base;

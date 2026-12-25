@@ -24,6 +24,23 @@ export async function getDbMenu(): Promise<DbMenu> {
     if (cats.error || items.error || !items.data || items.data.length === 0) {
       return { categories: [...CATEGORIES], items: MENU, fromDb: false };
     }
+    // Corrupt rows (duplicate ids, missing name/category, negative or
+    // non-integer price) must never reach display or checkout pricing
+    // — fall back to the built-in menu whole rather than guess.
+    const seenIds = new Set<string>();
+    for (const row of items.data) {
+      const id = row.id as string;
+      const price = row.price_cents as number;
+      if (
+        !id || seenIds.has(id) ||
+        typeof row.name !== "string" || !row.name ||
+        typeof row.category !== "string" || !row.category ||
+        !Number.isInteger(price) || price < 0
+      ) {
+        return { categories: [...CATEGORIES], items: MENU, fromDb: false };
+      }
+      seenIds.add(id);
+    }
     const categories =
       cats.data && cats.data.length > 0
         ? cats.data.map((c) => c.name as string)

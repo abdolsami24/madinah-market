@@ -118,6 +118,8 @@ function computeBuckets(rows: LedgerRow[]): PointsBucket[] {
     } else if (row.reason === "refund" && row.delta > 0) {
       // Restore the buckets this order's redeem consumed, newest first.
       let left = row.delta;
+      const hasRecordedRedeem =
+        row.order_id != null && consumptionByOrder.has(row.order_id);
       const consumed =
         (row.order_id != null
           ? consumptionByOrder.get(row.order_id)
@@ -128,9 +130,13 @@ function computeBuckets(rows: LedgerRow[]): PointsBucket[] {
         consumed[i].amount -= give;
         left -= give;
       }
-      if (left > 0) {
-        // Defensive: a refund with no recorded consumption (should not
-        // happen) becomes a fresh bucket dated at the refund.
+      if (left > 0 && !hasRecordedRedeem) {
+        // Defensive: a refund whose redeem row is absent from the
+        // loaded ledger becomes a fresh bucket dated at the refund.
+        // A recorded redeem that consumed less than the refund (the
+        // concurrent-checkout overdraw redeemPointsForOrder refunds)
+        // must NOT mint the shortfall back as new points — that
+        // resurrected the very points the winning checkout spent.
         buckets.push({ orderId: row.order_id, atMs, remaining: left });
       }
     } else if (row.reason === "reversal" && row.delta < 0) {

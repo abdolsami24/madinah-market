@@ -325,6 +325,10 @@ interface SecurityData {
   test_mode: boolean;
   board_test_mode: boolean;
   shipday_configured: boolean;
+  shipday_webhook_token_configured?: boolean;
+  stripe_webhook_secret_configured?: boolean;
+  square_webhook_key_configured?: boolean;
+  cron_secret_configured?: boolean;
   // Stage 3.
   doordash_configured?: boolean;
   doordash_mode?: string;
@@ -1328,12 +1332,15 @@ export default function AdminPanel() {
                           </div>
                         </div>
                       )}
-                    {selectedOrder.delivery_provider !== "shipday" && (
+                    {(
                       <div className="ops-btn-row">
                         {(selectedOrder.payment_status === "paid" ||
                           selectedOrder.payment_status === "test_paid") &&
-                          (!selectedOrder.delivery_external_id ||
-                            selectedOrder.delivery_status === "pending") && (
+                          selectedOrder.delivery_status !== "delivered" &&
+                          (selectedOrder.delivery_provider === "shipday"
+                            ? !selectedOrder.shipday_order_id
+                            : !selectedOrder.delivery_external_id ||
+                              selectedOrder.delivery_status === "pending") && (
                             <button
                               type="button"
                               className="ops-btn primary"
@@ -1342,14 +1349,15 @@ export default function AdminPanel() {
                                 deliveryAct(
                                   selectedOrder.id,
                                   "retry",
-                                  `Delivery for order ${formatMonthlyOrderNumber(selectedOrder)} dispatched to DoorDash.`
+                                  `Delivery for order ${formatMonthlyOrderNumber(selectedOrder)} dispatched to ${selectedOrder.delivery_provider === "shipday" ? "Shipday" : selectedOrder.delivery_provider === "house" ? "our driver" : "DoorDash"}.`
                                 )
                               }
                             >
                               Retry delivery dispatch
                             </button>
                           )}
-                        {selectedOrder.delivery_external_id && (
+                        {selectedOrder.delivery_provider !== "shipday" &&
+                          selectedOrder.delivery_external_id && (
                           <button
                             type="button"
                             className="ops-btn"
@@ -3814,8 +3822,8 @@ export default function AdminPanel() {
                   Payments:{" "}
                   {security.test_mode ? (
                     <strong className="ops-status-off">
-                      TEST MODE — no Stripe key is set, so orders are marked test-paid and
-                      no card is charged.
+                      NO STRIPE KEY — production checkout fails closed (503); test-paid
+                      only happens in local development.
                     </strong>
                   ) : (
                     <strong className="ops-status-on">LIVE — Stripe is configured.</strong>
@@ -3833,12 +3841,20 @@ export default function AdminPanel() {
                     </strong>
                   ) : (
                     <strong className="ops-status-off">
-                      MOCK — no DoorDash credentials yet. Quotes use DoorDash's published
-                      rate card and deliveries are simulated; the panel labels them MOCK.
+                      NOT CONFIGURED — no DoorDash credentials yet, so DoorDash is not
+                      offered in production (mock is development-only, fail-closed).
+                      Shipday/House cover delivery.
                     </strong>
                   )}{" "}
                   Webhook secret:{" "}
                   {security.doordash_webhook_secret_configured ? "set" : "not set"}
+                </li>
+                <li>
+                  Webhook secrets (all fail closed in production when missing):
+                  Stripe {security.stripe_webhook_secret_configured ? "set" : "NOT SET"} ·
+                  Shipday token {security.shipday_webhook_token_configured ? "set" : "NOT SET"} ·
+                  Square {security.square_webhook_key_configured ? "set" : "NOT SET"} ·
+                  Cron {security.cron_secret_configured ? "set" : "NOT SET"}
                 </li>
                 <li>
                   Twilio SMS:{" "}

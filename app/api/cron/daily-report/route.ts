@@ -197,7 +197,15 @@ export async function GET(req: Request) {
   const subject = `Madinah Market daily report — ${label}: ${paid.length} orders, ${formatCents(
     sum((o) => o.total_cents)
   )}`;
-  await sendOwnerEmail(subject, lines.join("\n"));
+  const emailed = await sendOwnerEmail(subject, lines.join("\n"));
+  if (!emailed) {
+    // The report text is in the server log (sendOwnerEmail fallback);
+    // answer 502 so the failed cron run is visible, not ok:true.
+    return NextResponse.json(
+      { ok: false, error: "report email failed", date: label },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json({
     ok: true,

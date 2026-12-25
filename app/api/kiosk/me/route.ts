@@ -74,7 +74,13 @@ export async function GET(req: Request) {
     const { data } = await supabaseForUser.auth.admin.getUserById(userId);
     if (data?.user) profile = await ensureProfile(data.user);
   }
-  const name = profile?.display_name?.trim() || null;
+  // Staff/kitchen (or a deleted/unreadable account) never get a
+  // kiosk session view, even with a token minted before a role
+  // change (audit 2026-12-25).
+  if (!profile || profile.role !== "customer") {
+    return bad("Your check-in session expired — please check in again.", 401);
+  }
+  const name = profile.display_name?.trim() || null;
 
   // Loyalty balance — best-effort, exactly like the account page:
   // null until the loyalty schema exists, never an error.
