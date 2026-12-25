@@ -4,9 +4,11 @@
 // paid orders + sales, pickup/delivery split, top dishes, new
 // rewards members, points issued.
 //
-// Auth: when CRON_SECRET is set in Vercel, Vercel Cron sends it as a
-// Bearer token and we require it. Until then we accept Vercel's own
-// cron header. The report only ever goes to the owner's email.
+// Auth: CRON_SECRET must be set in Vercel; Vercel Cron sends it as
+// a Bearer credential and we require it. In production a missing
+// CRON_SECRET fails closed (the x-vercel-cron header is spoofable,
+// so it is only accepted in development). The report only ever
+// goes to the owner's email.
 
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
@@ -83,7 +85,8 @@ export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   const authorized = secret
     ? req.headers.get("authorization") === `Bearer ${secret}`
-    : req.headers.get("x-vercel-cron") === "1";
+    : process.env.NODE_ENV !== "production" &&
+      req.headers.get("x-vercel-cron") === "1";
   if (!authorized) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
