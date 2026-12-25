@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   return NextResponse.json({
     ready: true, cards,
     sold_cents: paid.reduce((s, c) => s + c.amount_cents, 0),
-    outstanding_cents: paid.filter((c) => c.status === "active").reduce((s, c) => s + c.balance_cents, 0),
+    outstanding_cents: paid.reduce((s, c) => s + c.balance_cents, 0),
     redeemed_cents: paid.reduce((s, c) => s + (c.amount_cents - c.balance_cents), 0),
   });
 }
@@ -29,8 +29,9 @@ export async function POST(req: Request) {
   const id = String(body.id ?? "");
   const status = body.action === "deactivate" ? "deactivated" : body.action === "activate" ? "active" : null;
   if (!id || !status) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-  const { error } = await getServiceClient().from("gift_cards").update({ status })
-    .eq("id", id).not("paid_at", "is", null);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { data: updated, error } = await getServiceClient().from("gift_cards").update({ status })
+    .eq("id", id).not("paid_at", "is", null).select("id").maybeSingle();
+  if (error) return NextResponse.json({ error: "Could not update gift card." }, { status: 500 });
+  if (!updated) return NextResponse.json({ error: "Gift card not found or not paid." }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
