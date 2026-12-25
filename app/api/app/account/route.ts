@@ -30,9 +30,16 @@ export async function DELETE(req: Request) {
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   try {
     const supabase = getServiceClient();
-    await supabase.from("profiles").delete().eq("id", user.id);
+    // Delete the AUTH user first (re-audit 2026-12-24): profiles.id
+    // cascades from auth.users, so this removes both. The old order
+    // deleted the profile first — if deleteUser then failed (the
+    // orders.user_id FK had no ON DELETE action), the account was
+    // half-deleted: login alive, profile/role gone, retry impossible.
+    // supabase/security-fix-2026-12-24.sql also makes orders.user_id
+    // ON DELETE SET NULL so order history survives account deletion.
     const { error } = await supabase.auth.admin.deleteUser(user.id);
     if (error) throw error;
+    await supabase.from("profiles").delete().eq("id", user.id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[app/account] delete failed:", err);
