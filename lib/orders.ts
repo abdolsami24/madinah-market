@@ -178,7 +178,9 @@ export async function markOrderPaid(
     console.error("[orders] auto-accept failed:", err);
   }
 
-  await applyGiftForOrder(orderId);
+  // Gift redemption applied + sender/receiver used-emails (real paid only,
+  // never test_paid). Best-effort inside; never blocks payment.
+  await applyGiftForOrder(orderId, status === "paid");
   // Monthly display number (#01 restarting each Denver month) —
   // assigned before every side-effect below so the owner email, SMS
   // and Fresh KDS all carry it. Fail-soft, never blocks payment.

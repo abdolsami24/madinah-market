@@ -85,8 +85,71 @@ export async function redeemGiftForOrder(code: string, amountCents: number, orde
 export async function restoreGiftForOrder(orderId: number): Promise<void> {
   try { await getServiceClient().rpc("restore_gift_card_for_order", { p_order_id: orderId }); } catch {}
 }
-export async function applyGiftForOrder(orderId: number): Promise<void> {
+export async function applyGiftForOrder(orderId: number, notify = true): Promise<void> {
   try { await getServiceClient().rpc("apply_gift_card_for_order", { p_order_id: orderId }); } catch {}
+  // Sender + receiver "gift card used" emails, once per redemption.
+  // Best-effort: never blocks/fails the payment flow.
+  if (notify) { try { await notifyGiftUsed(orderId); } catch (err) { console.error("[gift-card] used-email failed:", err); } }
+}
+
+/**
+ * Email sender (no code) and receiver (code ending only) that the card
+ * was used, with amount used and balance left. Idempotent via the
+ * redemption row's notified_at: claimed atomically before sending, so
+ * webhook retries / double markOrderPaid cannot double-send. If the
+ * notified_at column is not migrated yet, still send (markOrderPaid's
+ * unpaid->paid transition is the only caller, so this stays once in
+ * practice) rather than silently dropping the emails.
+ */
+async function notifyGiftUsed(orderId: number): Promise<void> {
+  const sb = getServiceClient();
+  type Redemption = { id: string; gift_card_id: string; amount_cents: number; notified_at?: string | null };
+  let redemption: Redemption | null = null;
+  let hasNotifiedAt = true;
+  {
+    const { data, error } = await sb.from("gift_card_redemptions")
+      .select("id,gift_card_id,amount_cents,notified_at")
+      .eq("order_id", orderId).eq("status", "applied").maybeSingle();
+    if (error) {
+      hasNotifiedAt = false;
+      const retry = await sb.from("gift_card_redemptions")
+        .select("id,gift_card_id,amount_cents")
+        .eq("order_id", orderId).eq("status", "applied").maybeSingle();
+      redemption = retry.data as Redemption | null;
+    } else redemption = data as Redemption | null;
+  }
+  if (!redemption || redemption.amount_cents <= 0 || redemption.notified_at) return;
+
+  // Claim first (atomic): only the caller that flips notified_at sends.
+  if (hasNotifiedAt) {
+    const { data: claimed } = await sb.from("gift_card_redemptions")
+      .update({ notified_at: new Date().toISOString() })
+      .eq("id", redemption.id).is("notified_at", null).select("id").maybeSingle();
+    if (!claimed) return; // already notified (or being notified)
+  }
+
+  const { data: cardData } = await sb.from("gift_cards").select("*")
+    .eq("id", redemption.gift_card_id).maybeSingle();
+  const card = cardData as GiftCardRow | null;
+  if (!card) return;
+  const used = formatCents(redemption.amount_cents);
+  const left = formatCents(card.balance_cents);
+  const ending = card.code.slice(-4);
+  const footer = `\n\nMadinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786`;
+
+  const senderOk = await sendEmail(card.from_email,
+    `Your Madinah gift card for ${card.to_name} was used`,
+    `Hi ${card.from_name},\n\nGood news — your Madinah Market gift card for ${card.to_name} was used: ${used} used, ${left} left on the card.${footer}`,
+    `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto"><p>Hi ${esc(card.from_name)},</p><p>Good news — your Madinah Market gift card for <b>${esc(card.to_name)}</b> was used: <b>${used}</b> used, <b>${left}</b> left on the card.</p><p>Madinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786</p></div>`);
+  const receiverOk = await sendEmail(card.to_email,
+    `Gift card used ${used} — balance left ${left}`,
+    `Hi ${card.to_name},\n\nYour Madinah Market gift card (code ending ${ending}) was used: ${used} used, balance left ${left}.\n\nUse the remaining balance at checkout on www.denverhalal.com, in our app, or at the kiosk. No expiry. Food only, no cash refund.${footer}`,
+    `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto"><p>Hi ${esc(card.to_name)},</p><p>Your Madinah Market gift card (code ending <b>${esc(ending)}</b>) was used: <b>${used}</b> used, balance left <b>${left}</b>.</p><p>Use the remaining balance at checkout on <a href="${siteUrl()}">www.denverhalal.com</a>, in our app, or at the kiosk. No expiry. Food only, no cash refund.</p><p>Madinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786</p></div>`);
+
+  // Both failed: release the claim so a later retry can send.
+  if (hasNotifiedAt && !senderOk && !receiverOk) {
+    try { await sb.from("gift_card_redemptions").update({ notified_at: null }).eq("id", redemption.id); } catch {}
+  }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]!));
