@@ -1,10 +1,10 @@
 // POST /api/gift-card/verify {session_id} — backup activation if webhook missed.
 import { NextResponse } from "next/server";
-import { getStripe, stripeTestMode } from "@/lib/stripe";
+import { getStripe, stripeConfigured } from "@/lib/stripe";
 import { activateGiftCard } from "@/lib/giftCard";
 export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
-  if (stripeTestMode()) return NextResponse.json({ error: "Not configured" }, { status: 503 });
+  if (!stripeConfigured()) return NextResponse.json({ error: "Not configured" }, { status: 503 });
   let body: Record<string, unknown>;
   try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Invalid" }, { status: 400 }); }
   const sessionId = String(body.session_id ?? "");
