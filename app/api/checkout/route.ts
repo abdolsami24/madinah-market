@@ -39,6 +39,9 @@ import { getPricingMenuById } from "@/lib/menuDb";
 import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
 import type Stripe from "stripe";
 import { websiteOrderSource } from "@/lib/orderSource";
+import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
+import { markOrderPaid } from "@/lib/orders";
+import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +123,10 @@ export async function POST(req: Request) {
   if (soldOut) {
     return bad(`${soldOut.name} just sold out — please remove it from your cart.`);
   }
+  // Free-soda promo (Sami): server adds "2 FREE Can Soda" $0 at
+  // $50+ pickup/curbside, "3 FREE Can Soda" at $100+ delivery —
+  // never from the client. Subtotal/totals unchanged.
+  lines = applyFreeSodaPromo(lines, fulfillment);
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -303,6 +310,12 @@ export async function POST(req: Request) {
 
   // Order source: Android shell app (DenverHalalApp user-agent) vs
   // plain website. iOS/kiosk have their own routes and set theirs.
+  const giftCode = normalizeCode(body.gift_card_code);
+  if (giftCode) {
+    const bal = await checkGiftBalance(giftCode);
+    if (!bal || bal.status !== "active" || bal.balance_cents <= 0)
+      return bad("Gift card code is not valid or has no balance.");
+  }
   const source = websiteOrderSource(req.headers.get("user-agent"));
   const supabase = getServiceClient();
   const baseRow = {
@@ -440,6 +453,22 @@ export async function POST(req: Request) {
     return bad("Could not create the order. Please try again.", 500);
   }
   const orderId = order.id as number;
+  let gift_cents = 0;
+  if (giftCode) {
+    // Tender after tax/fees/tip: reserve min(balance,total), leaving
+    // either $0 or at least Stripe's $0.50 minimum to charge.
+    const bal2 = await checkGiftBalance(giftCode);
+    const want = (bal2?.balance_cents ?? 0) >= totals.total_cents ? totals.total_cents
+      : Math.min(bal2?.balance_cents ?? 0, totals.total_cents - 50);
+    try { gift_cents = await redeemGiftForOrder(giftCode, Math.max(want, 0), orderId); }
+    catch (err) { return bad(err instanceof Error ? err.message : "Gift card failed"); }
+    if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
+  }
+  const due_cents = totals.total_cents - gift_cents;
+  if (gift_cents > 0 && due_cents === 0) {
+    await markOrderPaid(orderId, "paid");
+    return NextResponse.json({ paid: true, order_id: orderId, gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines) });
+  }
 
   // Record the redemption in the ledger (idempotent per order).
   if (points_redeemed > 0 && customerUser) {
@@ -472,14 +501,14 @@ export async function POST(req: Request) {
 
   // TEST MODE: no Stripe key — the client will call /api/test-pay next.
   if (stripeTestMode()) {
-    return NextResponse.json({ test_mode: true, order_id: orderId });
+    return NextResponse.json({ test_mode: true, order_id: orderId, free_soda: hasFreeSoda(lines) });
   }
 
   // Real mode: Stripe Checkout with separate line items so the Stripe total
   // equals the order total exactly.
   try {
     const stripe = getStripe();
-    const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = lines.map((l) => ({
+    const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = lines.filter((l) => l.line_total_cents > 0).map((l) => ({
       quantity: l.qty,
       price_data: {
         currency: "usd",
@@ -539,12 +568,12 @@ export async function POST(req: Request) {
     // Loyalty discount: Stripe line items can't be negative, so use a
     // one-time amount-off coupon — the charged total stays exact.
     let discounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
-    if (totals.discount_cents > 0) {
+    if (totals.discount_cents + gift_cents > 0) {
       const coupon = await stripe.coupons.create({
-        amount_off: totals.discount_cents,
+        amount_off: totals.discount_cents + gift_cents,
         currency: "usd",
         duration: "once",
-        name: "Loyalty points",
+        name: gift_cents > 0 ? "Gift card / loyalty" : "Loyalty points",
       });
       discounts = [{ coupon: coupon.id }];
     }
@@ -560,8 +589,9 @@ export async function POST(req: Request) {
       .from("orders")
       .update({ stripe_session_id: session.id })
       .eq("id", orderId);
-    return NextResponse.json({ url: session.url, order_id: orderId });
+    return NextResponse.json({ url: session.url, order_id: orderId, free_soda: hasFreeSoda(lines) });
   } catch (err) {
+    if (gift_cents > 0) await restoreGiftForOrder(orderId);
     console.error("[checkout] Stripe session failed:", err);
     return bad("Payment could not be started. Please try again.", 502);
   }
