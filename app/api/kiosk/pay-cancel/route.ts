@@ -12,7 +12,7 @@
 
 import { NextResponse } from "next/server";
 import { supabaseConfigured } from "@/lib/supabase/server";
-import { isKioskUnlocked } from "@/lib/kioskLock";
+import { isKioskUnlocked, kioskPayTokenOk } from "@/lib/kioskLock";
 import {
   cancelTerminalCheckout,
   clearSquareOrder,
@@ -42,6 +42,12 @@ export async function POST(req: Request) {
   }
   const orderId = Math.floor(Number(body.order_id));
   if (!orderId) return bad("order_id is required");
+  // IDOR guard (re-audit 2026-12-24): the device lock is off, so the
+  // per-order pay token issued by /api/kiosk/order is the credential.
+  // A bare sequential order_id must never cancel someone's payment.
+  if (!kioskPayTokenOk(orderId, String(body.pay_token ?? ""))) {
+    return bad("That payment link is not valid.", 403);
+  }
 
   let order;
   try {
