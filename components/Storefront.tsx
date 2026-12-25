@@ -681,7 +681,7 @@ export default function Storefront({
           ? fee.delivery_charge_cents
           : 0;
   const total = subtotal - discountPreview + serviceFeePreview + tax + deliveryFee + tip;
-  const giftPreview = giftBalance !== null ? Math.min(giftBalance, total) : 0;
+  const giftPreview = giftBalance !== null ? (giftBalance >= total ? total : Math.max(0, Math.min(giftBalance, total - 50))) : 0;
   const duePreview = total - giftPreview;
   // Loyalty earn preview — the same rule the server awards by
   // (lib/points.ts: floor(total_cents / 200), i.e. 1 point per $2).
@@ -752,7 +752,7 @@ export default function Storefront({
   );
   const completeMealJsx = (
     <CompleteMeal
-      items={completeMealItems(menu, cart, unavailableSet)}
+      items={completeMealItems(menu, cart, unavailableSet, freeSodaState(subtotal, fulfillment) === "earned")}
       photoOf={(item) => dishPhotos[item.id] ?? item.image}
       onAdd={(item) => addLine(item, 1, [], "")}
     />
@@ -2276,11 +2276,15 @@ export default function Storefront({
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <input id="co-gift" value={giftCode} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX"
                   onChange={(e) => { setGiftCode(e.target.value); setGiftBalance(null); setGiftMsg(""); }} style={{ flex: 1 }} />
-                <button type="button" className="auth-link" onClick={async () => {
-                  const r = await fetch(`/api/gift-card?code=${encodeURIComponent(giftCode.trim())}`);
-                  const d = await r.json();
-                  if (r.ok) { setGiftBalance(d.balance_cents); setGiftMsg(`Balance ${formatCents(d.balance_cents)} — applied at payment.`); }
-                  else { setGiftBalance(null); setGiftMsg(d.error || "Gift card not found."); }
+                <button type="button" className="auth-link" disabled={!giftCode.trim()} onClick={async () => {
+                  const code = giftCode.trim();
+                  try {
+                    const r = await fetch(`/api/gift-card?code=${encodeURIComponent(code)}`);
+                    const d = await r.json();
+                    if (code !== giftCode.trim()) return;
+                    if (r.ok && d.balance_cents > 0) { setGiftBalance(d.balance_cents); setGiftMsg(`Balance ${formatCents(d.balance_cents)} — applied at payment.`); }
+                    else { setGiftBalance(null); setGiftMsg(r.ok ? "Gift card balance is $0." : d.error || "Gift card not found."); }
+                  } catch { setGiftBalance(null); setGiftMsg("Could not check gift card. Try again."); }
                 }}>Apply</button>
               </div>
               {giftMsg && <div className="fee-msg">{giftMsg}</div>}

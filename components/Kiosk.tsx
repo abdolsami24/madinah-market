@@ -229,6 +229,7 @@ export default function Kiosk({
     setSheetItem(null);
     setBagOpen(false);
     setTipCents(0);
+    setGiftCode("");
     setTipIsCustom(false);
     setTipPadOpen(false);
     setName("");
@@ -541,6 +542,7 @@ export default function Kiosk({
         monthly_key: data.monthly_key ?? null,
         monthly_number: data.monthly_number ?? null,
         total: data.total_cents ?? total,
+        paid: data.pay_status === "paid",
       });
       setScreen("done");
     } catch (err) {
@@ -893,7 +895,7 @@ export default function Kiosk({
               {cart.length > 0 && <FreeSodaPromo subtotalCents={subtotal} />}
               {cart.length > 0 && (
                 <CompleteMeal
-                  items={completeMealItems(menu, cart, unavailable)}
+                  items={completeMealItems(menu, cart, unavailable, subtotal >= 5000)}
                   photoOf={photoOf}
                   onAdd={(item) => {
                     bumpActivity();
