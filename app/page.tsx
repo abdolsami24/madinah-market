@@ -226,7 +226,7 @@ export default async function HomePage() {
             <Link href="/menu" className="how-card">
               <span className="how-icon">🛵</span>
               <strong>Delivery</strong>
-              <span className="how-desc">Hot and fresh to your door within about 4 miles of the restaurant.</span>
+              <span className="how-desc">Hot and fresh to your door — enter your address at checkout to check delivery.</span>
               <span className="how-link">Order delivery →</span>
             </Link>
             <Link href="/rewards" className="how-card">
