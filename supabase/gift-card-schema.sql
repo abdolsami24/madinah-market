@@ -34,17 +34,18 @@ alter table public.gift_card_redemptions enable row level security;
 -- Atomic redemption: row lock prevents double-spend races.
 create or replace function public.redeem_gift_card(p_code text, p_amount integer, p_order_id bigint)
 returns table(applied_cents integer, balance_cents integer) language plpgsql security definer as $$
+#variable_conflict use_column
 declare card public.gift_cards; applied integer;
 begin
-  select * into card from public.gift_cards where code = upper(trim(p_code)) for update;
+  select * into card from public.gift_cards gc where gc.code = upper(trim(p_code)) for update;
   if not found or card.status <> 'active' or card.balance_cents <= 0 or p_amount <= 0 then
     return query select 0, coalesce(card.balance_cents,0); return;
   end if;
-  if exists (select 1 from public.gift_card_redemptions where order_id = p_order_id and status <> 'restored') then
+  if exists (select 1 from public.gift_card_redemptions r where r.order_id = p_order_id and r.status <> 'restored') then
     return query select 0, card.balance_cents; return;
   end if;
   applied := least(card.balance_cents, p_amount);
-  update public.gift_cards set balance_cents = balance_cents - applied where id = card.id;
+  update public.gift_cards gc set balance_cents = gc.balance_cents - applied where gc.id = card.id;
   insert into public.gift_card_redemptions(gift_card_id, order_id, amount_cents, status)
   values (card.id, p_order_id, applied, 'reserved')
   on conflict (order_id) do update set gift_card_id=excluded.gift_card_id,
@@ -56,19 +57,27 @@ create or replace function public.restore_gift_card_for_order(p_order_id bigint)
 returns integer language plpgsql security definer as $$
 declare r public.gift_card_redemptions;
 begin
-  select * into r from public.gift_card_redemptions where order_id = p_order_id and status='reserved' for update;
+  select * into r from public.gift_card_redemptions gr where gr.order_id = p_order_id and gr.status='reserved' for update;
   if not found then return 0; end if;
-  update public.gift_cards set balance_cents = balance_cents + r.amount_cents where id = r.gift_card_id;
-  update public.gift_card_redemptions set status='restored' where id = r.id;
-  update public.orders set gift_card_cents = 0 where id = p_order_id;
+  update public.gift_cards gc set balance_cents = gc.balance_cents + r.amount_cents where gc.id = r.gift_card_id;
+  update public.gift_card_redemptions gr set status='restored' where gr.id = r.id;
+  update public.orders o set gift_card_cents = 0 where o.id = p_order_id;
   return r.amount_cents;
 end $$;
 
 create or replace function public.apply_gift_card_for_order(p_order_id bigint)
 returns void language sql security definer as $$
-  update public.gift_card_redemptions set status='applied'
-  where order_id = p_order_id and status='reserved';
+  update public.gift_card_redemptions gr set status='applied'
+  where gr.order_id = p_order_id and gr.status='reserved';
 $$;
 revoke all on function public.redeem_gift_card(text,integer,bigint) from public, anon, authenticated;
 revoke all on function public.restore_gift_card_for_order(bigint) from public, anon, authenticated;
 revoke all on function public.apply_gift_card_for_order(bigint) from public, anon, authenticated;
+
+-- Service-role server code only (RLS on, no public policies above).
+grant all on public.gift_cards to service_role;
+grant all on public.gift_card_redemptions to service_role;
+grant execute on function public.redeem_gift_card(text,integer,bigint) to service_role;
+grant execute on function public.restore_gift_card_for_order(bigint) to service_role;
+grant execute on function public.apply_gift_card_for_order(bigint) to service_role;
+notify pgrst, 'reload schema';
