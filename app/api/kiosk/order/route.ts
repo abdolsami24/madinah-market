@@ -337,6 +337,8 @@ export async function POST(req: Request) {
 
   // ---- Square card path (only when fully configured) ----------------
   const square = await getSquareRuntime();
+  if (giftCode && !(square.configured && square.deviceId))
+    return bad("Gift cards need card payment — please ask at the counter to use your gift card.");
   if (square.configured && square.deviceId) {
     const { order, error } = await insertOrder(
       {
@@ -399,14 +401,11 @@ export async function POST(req: Request) {
     // Link the checkout to the order (best-effort: before
     // square-schema.sql runs, the webhook and polling fall back to
     // the checkout's reference_id, which is this order's id).
-    try {
-      await supabase
-        .from("orders")
-        .update({ square_checkout_id: checkout.id })
-        .eq("id", orderId);
-    } catch (err) {
-      console.warn("[kiosk] square_checkout_id not stored:", err);
-    }
+    const { error: linkErr } = await supabase
+      .from("orders")
+      .update({ square_checkout_id: checkout.id })
+      .eq("id", orderId);
+    if (linkErr) console.warn("[kiosk] square_checkout_id not stored:", linkErr.message);
     return NextResponse.json({
       ok: true,
       order_id: orderId,
