@@ -20,6 +20,7 @@ import {
   squareEnvConfigured,
 } from "@/lib/square";
 
+import { restoreGiftForOrder } from "@/lib/giftCard";
 export const dynamic = "force-dynamic";
 
 function bad(message: string, status = 400) {
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
       console.warn("[kiosk] Square cancel failed:", err);
     }
   }
+  await restoreGiftForOrder(orderId);
   await clearSquareOrder(orderId);
   return NextResponse.json({ ok: true });
 }
