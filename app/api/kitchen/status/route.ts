@@ -54,13 +54,38 @@ export async function POST(req: Request) {
     .select("id, customer_phone, fulfillment, kitchen_status, sms_consent, monthly_key, monthly_number")
     .eq("id", orderId)
     .maybeSingle();
-  const { error } = await supabase
+  if (!prev) {
+    return NextResponse.json({ error: "Order not found." }, { status: 404 });
+  }
+  // Cancelled/cleared are terminal here: never resurrect them into
+  // ready/completed (that would text the customer and re-open an
+  // order whose points were already reversed).
+  if (
+    (prev.kitchen_status === "cancelled" || prev.kitchen_status === "cleared") &&
+    status !== prev.kitchen_status
+  ) {
+    return NextResponse.json(
+      { error: "This order is already closed." },
+      { status: 409 }
+    );
+  }
+  // Conditional flip on the status we read: a concurrent tap /
+  // auto-ready sweep wins once, so the ready SMS and points reversal
+  // below can never fire twice for the same transition.
+  const { data: updated, error } = await supabase
     .from("orders")
     .update({ kitchen_status: status })
-    .eq("id", orderId);
+    .eq("id", orderId)
+    .eq("kitchen_status", prev.kitchen_status)
+    .select("id")
+    .maybeSingle();
   if (error) {
     console.error("[kitchen/status] update failed:", error);
     return NextResponse.json({ error: "Could not update the order." }, { status: 500 });
+  }
+  if (!updated) {
+    // Lost the race (or already in that status): no side effects.
+    return NextResponse.json({ ok: true, already: true });
   }
   // SMS: the one-tap completion of a pickup order texts the customer
   // "your order is READY" — exactly once per order (best-effort; no-op
