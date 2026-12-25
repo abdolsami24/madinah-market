@@ -465,18 +465,22 @@ export async function POST(req: Request) {
     if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
   }
   const due_cents = totals.total_cents - gift_cents;
-  if (gift_cents > 0 && due_cents === 0) {
-    await markOrderPaid(orderId, "paid");
-    return NextResponse.json({ paid: true, order_id: orderId, gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines) });
-  }
-
-  // Record the redemption in the ledger (idempotent per order).
+  // Record points BEFORE any $0-due return, else points+gift full
+  // cover would give the discount without deducting points.
   if (points_redeemed > 0 && customerUser) {
     try {
       await redeemPointsForOrder(customerUser.id, orderId, points_redeemed);
     } catch (err) {
       console.error("[checkout] points redeem failed:", err);
     }
+  }
+  if (due_cents === 0) {
+    await markOrderPaid(orderId, "paid");
+    return NextResponse.json({ paid: true, order_id: orderId, gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines) });
+  }
+  if (due_cents < 50) {
+    if (gift_cents > 0) await restoreGiftForOrder(orderId);
+    return bad("Order total is too small to pay by card. Please add an item.");
   }
 
   // Remember this delivery address on the customer's account, so
@@ -582,6 +586,10 @@ export async function POST(req: Request) {
       line_items: lineItems,
       ...(discounts ? { discounts } : {}),
       metadata: { order_id: String(orderId) },
+      // 30-min expiry: gift reservation stale-restore (15m+) must never
+      // free balance while this session is still payable (see giftCard.ts
+      // provider check); expiry also bounds abandoned sessions.
+      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
       success_url: `${siteUrl()}/menu?order=${orderId}&paid=1`,
       cancel_url: `${siteUrl()}/menu?order=${orderId}&cancelled=1`,
     });
