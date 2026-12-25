@@ -52,9 +52,21 @@ export async function POST(req: Request) {
   }
   if (!order) return bad("Order not found.", 404);
 
+  // Only kiosk orders may be cancelled here — never clear/restore an
+  // arbitrary website/app order by id. (No square_checkout_id is
+  // fine ONLY for a kiosk order: checkout creation may have failed
+  // after the row was saved.)
+  if (order.source !== "kiosk") {
+    return bad("That order is not a kiosk order.", 403);
+  }
   // A finalized order is never cancelled from the kiosk.
   if (order.payment_status !== "unpaid") {
     return NextResponse.json({ ok: true, already_paid: true });
+  }
+  if (order.square_checkout_id && !squareEnvConfigured()) {
+    // A Terminal checkout exists but we cannot verify its state at
+    // Square: keep the gift reservation and the order untouched.
+    return NextResponse.json({ ok: true, pending: true });
   }
   if (order.square_checkout_id && squareEnvConfigured()) {
     try {
