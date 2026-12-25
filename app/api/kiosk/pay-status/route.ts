@@ -25,6 +25,7 @@ import {
   squareEnvConfigured,
 } from "@/lib/square";
 
+import { restoreGiftForOrder } from "@/lib/giftCard";
 export const dynamic = "force-dynamic";
 
 function bad(message: string, status = 400) {
@@ -92,6 +93,7 @@ export async function GET(req: Request) {
         checkout.status === "FAILED" ||
         checkout.status === "CANCEL_REQUESTED"
       ) {
+        await restoreGiftForOrder(orderId);
         await clearSquareOrder(orderId);
         return NextResponse.json({
           pay_status: "cancelled",
