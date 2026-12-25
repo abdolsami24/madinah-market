@@ -59,8 +59,8 @@ export default function TopNav() {
       setOpenStatus({
         isOpen,
         text: isOpen
-          ? `Open now · pickup until ${formatMinutes(win.close)}`
-          : `Closed · opens ${formatMinutes(win.open)}`,
+          ? `Pickup open · until ${formatMinutes(win.close)}`
+          : `Pickup closed · opens ${formatMinutes(win.open)}`,
       });
     };
     compute();

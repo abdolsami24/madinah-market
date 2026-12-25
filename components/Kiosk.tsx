@@ -132,7 +132,7 @@ export default function Kiosk({
   } | null>(null);
   // Square card payment in flight: the order exists server-side as
   // unpaid and the Terminal is waiting for the customer's card.
-  const [paying, setPaying] = useState<{ id: number; total: number } | null>(
+  const [paying, setPaying] = useState<{ id: number; total: number; payToken?: string } | null>(
     null
   );
   const [paySecondsLeft, setPaySecondsLeft] = useState(0);
@@ -148,6 +148,9 @@ export default function Kiosk({
   const [pendingReorder, setPendingReorder] = useState<RecentOrder | null>(null);
   const [reorderNote, setReorderNote] = useState<string | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
+  // True while a Cancel request is in flight: the pay poll / countdown
+  // must not also move the screen (cancelled-vs-paid race).
+  const cancelInFlightRef = useRef(false);
 
   // Device lock: ask the server whether THIS browser is the store's
   // unlocked tablet. Until it answers we show a plain loading screen;
@@ -286,16 +289,25 @@ export default function Kiosk({
    *  the waiting countdown running out): tells the server to cancel
    *  the checkout and clear the order. Best-effort — the server also
    *  clears on its own when Square reports the checkout dead. */
-  const cancelPayment = async (orderId: number) => {
+  const cancelPayment = async (
+    orderId: number,
+    payToken?: string
+  ): Promise<{ pending?: boolean; already_paid?: boolean } | null> => {
     try {
-      await fetch("/api/kiosk/pay-cancel", {
+      const res = await fetch("/api/kiosk/pay-cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ order_id: orderId }),
+        body: JSON.stringify({ order_id: orderId, pay_token: payToken }),
       });
+      if (!res.ok) return null;
+      return (await res.json().catch(() => null)) as {
+        pending?: boolean;
+        already_paid?: boolean;
+      } | null;
     } catch {
-      // Nothing to do — the order stays unpaid and invisible either
-      // way, and Square's own checkout deadline closes it out.
+      // Unknown final state — callers must NOT send the customer back
+      // to the bag to pay again while this checkout may still land.
+      return null;
     }
   };
 
@@ -318,9 +330,17 @@ export default function Kiosk({
       if (left <= 0) {
         clearInterval(tick);
         clearInterval(poll);
-        void cancelPayment(paying.id).then(() => {
+        void cancelPayment(paying.id, paying.payToken).then((result) => {
           if (!alive) return;
+          if (result?.already_paid) {
+            setConfirmed({ id: paying.id, total: paying.total, paid: true });
+            setPaying(null);
+            setGiftCode("");
+            setScreen("done");
+            return;
+          }
           setPaying(null);
+          setGiftCode("");
           setPayError(
             "That took too long — please order at the counter."
           );
@@ -332,14 +352,14 @@ export default function Kiosk({
     const poll = setInterval(async () => {
       try {
         const res = await fetch(
-          `/api/kiosk/pay-status?order=${paying.id}`
+          `/api/kiosk/pay-status?order=${paying.id}&token=${encodeURIComponent(paying.payToken ?? "")}`
         );
         const d = (await res.json().catch(() => null)) as {
           pay_status?: string;
           monthly_key?: string | null;
           monthly_number?: number | null;
         } | null;
-        if (!alive || !d) return;
+        if (!alive || !d || cancelInFlightRef.current) return;
         if (d.pay_status === "paid") {
           clearInterval(tick);
           clearInterval(poll);
@@ -351,11 +371,13 @@ export default function Kiosk({
             paid: true,
           });
           setPaying(null);
+          setGiftCode("");
           setScreen("done");
         } else if (d.pay_status === "cancelled") {
           clearInterval(tick);
           clearInterval(poll);
           setPaying(null);
+          setGiftCode("");
           setPayError(
             "The card payment was cancelled — please order at the counter."
           );
@@ -503,11 +525,13 @@ export default function Kiosk({
         pay_failed?: boolean;
         monthly_key?: string | null;
         monthly_number?: number | null;
+        pay_token?: string;
       } | null;
       if (data?.pay_failed) {
         // Square could not even start the payment (Terminal
         // unreachable) — the order was parked server-side and never
         // reached the kitchen. Problem screen, then auto-reset.
+        setGiftCode("");
         setPayError(
           data.error ||
             "Card payment isn't working right now — please order at the counter."
@@ -533,10 +557,11 @@ export default function Kiosk({
         // Card path: the order is saved unpaid and the Terminal is
         // waiting for the customer's card. The waiting screen polls
         // until Square reports the payment (or the countdown ends).
-        setPaying({ id: data.order_id, total: (data as { due_cents?: number }).due_cents ?? data.total_cents ?? total });
+        setPaying({ id: data.order_id, total: (data as { due_cents?: number }).due_cents ?? data.total_cents ?? total, payToken: data.pay_token });
         setScreen("paying");
         return;
       }
+      setGiftCode("");
       setConfirmed({
         id: data.order_id,
         monthly_key: data.monthly_key ?? null,
@@ -1112,10 +1137,37 @@ export default function Kiosk({
             type="button"
             className="kiosk-done-btn kiosk-pay-cancel"
             onClick={async () => {
+              if (cancelInFlightRef.current) return;
+              cancelInFlightRef.current = true;
               const orderId = paying.id;
+              const totalDue = paying.total;
+              const result = await cancelPayment(orderId, paying.payToken);
+              cancelInFlightRef.current = false;
+              // The gift code never survives a cancel, whichever way
+              // it settles — the next customer must never see it, and
+              // a restored balance is re-entered by its owner.
+              setGiftCode("");
+              if (result?.already_paid) {
+                // Card landed before the cancel: this IS a paid order.
+                setConfirmed({ id: orderId, total: totalDue, paid: true });
+                setPaying(null);
+                setScreen("done");
+                return;
+              }
+              if (!result || result.pending) {
+                // Square has not confirmed the checkout is dead (or
+                // the request failed): do NOT return to the bag —
+                // paying again could double-charge / double-redeem.
+                setPaying(null);
+                setPayError(
+                  "We couldn't confirm that payment was cancelled — please order at the counter."
+                );
+                setScreen("payerror");
+                return;
+              }
+              // Confirmed cancelled (gift restored server-side): back
+              // to the bag — every item is still in it, code cleared.
               setPaying(null);
-              await cancelPayment(orderId);
-              // Back to the bag — every item is still in it.
               setBagOpen(true);
               setScreen("order");
             }}
