@@ -28,10 +28,23 @@ export default async function DealsPage() {
   return (
     <main className="wrap">
       <h2 className="category-title">🎁 Deals &amp; promotions</h2>
+      <div className="promo-box big">
+        <div className="promo-text">
+          <strong>🥤 FREE can soda, every day</strong>
+          <span>
+            Pickup food orders of $50 or more get 2 FREE can soda; delivery
+            food orders of $100 or more get 3 FREE can soda. Added free at
+            checkout — it will show on your receipt.
+          </span>
+          <span className="promo-dish">
+            <Link href="/menu">Order and earn it →</Link>
+          </span>
+        </div>
+      </div>
       {promos.length === 0 ? (
         <div className="panel">
           <p>
-            No special deals right now — but our everyday prices are hard to beat:
+            Our everyday prices are hard to beat, too:
             platters from $11.99 and sandwiches from $8.99.
           </p>
           <p>
