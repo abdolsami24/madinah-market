@@ -367,7 +367,10 @@ export function verifySquareWebhook(
   notificationUrl: string
 ): boolean {
   const key = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY;
-  if (!key) return true;
+  // Fail closed in production: an unset signature key must never
+  // accept forged "paid" events. Dev/sandbox staging may proceed
+  // unverified (the route logs it).
+  if (!key) return process.env.NODE_ENV !== "production";
   if (!signature) return false;
   const expected = createHmac("sha256", key)
     .update(notificationUrl + rawBody)
@@ -387,6 +390,7 @@ interface SquareOrderRow {
   id: number;
   payment_status: string;
   kitchen_status: string;
+  source?: string | null;
   square_checkout_id?: string | null;
   square_payment_id?: string | null;
   /** Monthly display number — absent until the monthly schema runs. */
@@ -405,7 +409,7 @@ export async function getSquareOrder(
   const withMonthly = await supabase
     .from("orders")
     .select(
-      "id, payment_status, kitchen_status, square_checkout_id, square_payment_id, monthly_key, monthly_number"
+      "id, payment_status, kitchen_status, square_checkout_id, square_payment_id, monthly_key, monthly_number, source"
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -414,7 +418,7 @@ export async function getSquareOrder(
   }
   const withSquare = await supabase
     .from("orders")
-    .select("id, payment_status, kitchen_status, square_checkout_id, square_payment_id")
+    .select("id, payment_status, kitchen_status, square_checkout_id, square_payment_id, source")
     .eq("id", orderId)
     .maybeSingle();
   if (!withSquare.error) {

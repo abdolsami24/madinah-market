@@ -349,9 +349,18 @@ export async function createDeliveryQuote(input: {
     // Beyond the largest tier: fall through to the next provider.
   }
 
-  // 2) DoorDash Drive — quoted fee, radius-capped.
+  // 2) DoorDash Drive — quoted fee, radius-capped. A quote FAILURE
+  // (API down / rejected) falls through to Shipday below instead of
+  // dead-ending delivery while another provider is enabled.
+  let doordashFailure: QuoteOutcome | null = null;
   if (settings.doordash_enabled && miles <= maxMiles) {
-    return createDoorDashStoredQuote(input, settings, miles);
+    const outcome = await createDoorDashStoredQuote(input, settings, miles);
+    if (outcome.ok) return outcome;
+    doordashFailure = outcome;
+    console.warn(
+      "[delivery] DoorDash quote failed, falling through:",
+      outcome.message
+    );
   }
 
   // 3) Shipday — priced by distance at the DoorDash rate (Sami's
@@ -376,6 +385,9 @@ export async function createDeliveryQuote(input: {
     }
   }
 
+  // DoorDash failed and Shipday could not serve either: surface the
+  // DoorDash failure (retryable) rather than a misleading 'far'.
+  if (doordashFailure) return doordashFailure;
   // Nothing enabled can serve this address.
   const limit = Math.max(
     settings.house_enabled ? houseMaxMiles(settings.house_tiers) : 0,
@@ -527,6 +539,9 @@ export interface DeliveryOrderLike {
   delivery_external_id?: string | null;
   delivery_quote_id?: string | null;
   delivery_status?: string | null;
+  sms_consent?: boolean | null;
+  monthly_key?: string | null;
+  monthly_number?: number | null;
 }
 
 interface DeliveryPatch {
@@ -615,7 +630,15 @@ export async function dispatchDeliveryForOrder(
  * this). Sends the "delivered" SMS exactly once, on the transition.
  */
 export async function applyDeliveryStatus(
-  order: { id: number; customer_phone: string | null; fulfillment: string; delivery_status?: string | null },
+  order: {
+    id: number;
+    customer_phone: string | null;
+    fulfillment: string;
+    delivery_status?: string | null;
+    sms_consent?: boolean | null;
+    monthly_key?: string | null;
+    monthly_number?: number | null;
+  },
   rawStatus: string
 ): Promise<void> {
   const status = rawStatus.toLowerCase().trim();
@@ -716,7 +739,7 @@ export async function applyDeliveryStatusByExternalId(
     const supabase = getServiceClient();
     const { data, error } = await supabase
       .from("orders")
-      .select("id, customer_phone, fulfillment, delivery_status")
+      .select("id, customer_phone, fulfillment, delivery_status, sms_consent, monthly_key, monthly_number")
       .eq("delivery_external_id", externalId)
       .maybeSingle();
     if (error || !data) return false;
@@ -748,7 +771,7 @@ export async function applyShipdayStatus(input: {
     if (input.shipdayId) {
       const { data } = await supabase
         .from("orders")
-        .select("id, customer_phone, fulfillment, delivery_status, delivery_provider")
+        .select("id, customer_phone, fulfillment, delivery_status, delivery_provider, sms_consent, monthly_key, monthly_number")
         .eq("shipday_order_id", input.shipdayId)
         .maybeSingle();
       order = (data as Record<string, unknown>) ?? null;
@@ -756,7 +779,7 @@ export async function applyShipdayStatus(input: {
     if (!order && input.orderNumber && /^\d+$/.test(input.orderNumber)) {
       const { data } = await supabase
         .from("orders")
-        .select("id, customer_phone, fulfillment, delivery_status, delivery_provider")
+        .select("id, customer_phone, fulfillment, delivery_status, delivery_provider, sms_consent, monthly_key, monthly_number")
         .eq("id", Number(input.orderNumber))
         .maybeSingle();
       const candidate = (data as Record<string, unknown>) ?? null;
@@ -780,7 +803,15 @@ export async function applyShipdayStatus(input: {
       }
     }
     await applyDeliveryStatus(
-      order as { id: number; customer_phone: string | null; fulfillment: string; delivery_status?: string | null },
+      order as {
+        id: number;
+        customer_phone: string | null;
+        fulfillment: string;
+        delivery_status?: string | null;
+        sms_consent?: boolean | null;
+        monthly_key?: string | null;
+        monthly_number?: number | null;
+      },
       input.canonical
     );
     return true;
@@ -878,6 +909,7 @@ export interface DriverOrder {
   items_json: { name: string; qty: number; line_total_cents: number }[];
   total_cents: number;
   note?: string | null;
+  sms_consent?: boolean | null;
 }
 
 /** The order behind a driver-page token (null when unknown). */
@@ -914,6 +946,9 @@ export async function markHouseDelivered(token: string): Promise<boolean> {
         customer_phone: order.customer_phone,
         fulfillment: order.fulfillment,
         delivery_status: order.delivery_status,
+        sms_consent: order.sms_consent,
+        monthly_key: order.monthly_key,
+        monthly_number: order.monthly_number,
       },
       "delivered"
     );
@@ -984,6 +1019,9 @@ export async function updateDriverLocation(
         customer_phone: order.customer_phone,
         fulfillment: order.fulfillment,
         delivery_status: order.delivery_status,
+        sms_consent: order.sms_consent,
+        monthly_key: order.monthly_key,
+        monthly_number: order.monthly_number,
       },
       "out_for_delivery"
     );

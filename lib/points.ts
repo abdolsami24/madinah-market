@@ -91,12 +91,16 @@ function computeBuckets(rows: LedgerRow[]): PointsBucket[] {
     number,
     { bucket: PointsBucket; amount: number }[]
   >();
-  const consume = (n: number, recordFor?: number) => {
+  const consume = (n: number, atMs: number, recordFor?: number) => {
     let left = n;
     const record: { bucket: PointsBucket; amount: number }[] = [];
     for (const b of buckets) {
       if (left <= 0) break;
       if (b.remaining <= 0) continue;
+      // Expired buckets are already gone: a redeem must never eat
+      // them first and thereby preserve younger points past their
+      // own expiry (that inflated the spendable balance).
+      if (addMonthsMs(b.atMs, POINTS_EXPIRY_MONTHS) <= atMs) continue;
       const take = Math.min(b.remaining, left);
       b.remaining -= take;
       left -= take;
@@ -109,7 +113,7 @@ function computeBuckets(rows: LedgerRow[]): PointsBucket[] {
     if (row.reason === "earn" && row.delta > 0) {
       buckets.push({ orderId: row.order_id, atMs, remaining: row.delta });
     } else if (row.reason === "redeem" && row.delta < 0) {
-      consume(-row.delta, row.order_id ?? undefined);
+      consume(-row.delta, atMs, row.order_id ?? undefined);
     } else if (row.reason === "refund" && row.delta > 0) {
       // Restore the buckets this order's redeem consumed, newest first.
       let left = row.delta;
@@ -138,13 +142,13 @@ function computeBuckets(rows: LedgerRow[]): PointsBucket[] {
         own.remaining -= take;
         left -= take;
       }
-      if (left > 0) consume(left);
+      if (left > 0) consume(left, atMs);
     } else if (row.delta !== 0) {
       // Unknown future reason — keep the raw-sum behavior sane.
       if (row.delta > 0) {
         buckets.push({ orderId: row.order_id, atMs, remaining: row.delta });
       } else {
-        consume(-row.delta);
+        consume(-row.delta, atMs);
       }
     }
   }
@@ -325,6 +329,32 @@ export async function redeemPointsForOrder(
 ): Promise<void> {
   if (points <= 0) return;
   await insertLedgerRow(userId, orderId, -points, "redeem");
+}
+
+/**
+ * Refund ONLY the points an order redeemed (never reverse earnings) —
+ * for an order that will never be paid: its Stripe session expired or
+ * session/PaymentIntent creation failed after the redeem was recorded.
+ * Idempotent (unique order+reason) and guarded to still-unpaid orders,
+ * so a late/duplicate expiry event can never refund a paid order.
+ */
+export async function refundPointsForOrder(orderId: number): Promise<void> {
+  const supabase = getServiceClient();
+  const { data: order } = await supabase
+    .from("orders")
+    .select("user_id, points_redeemed, payment_status")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!order?.user_id) return;
+  if (order.payment_status !== "unpaid") return;
+  if ((order.points_redeemed as number) > 0) {
+    await insertLedgerRow(
+      order.user_id as string,
+      orderId,
+      order.points_redeemed as number,
+      "refund"
+    );
+  }
 }
 
 /**

@@ -5,7 +5,7 @@ import { getServiceClient, supabaseConfigured } from "./supabase/server";
 import { sendEmail } from "./email";
 import { formatCents } from "./menu";
 import { denverParts } from "./hours";
-import { getStripe, siteUrl, stripeTestMode } from "./stripe";
+import { getStripe, siteUrl, stripeConfigured } from "./stripe";
 
 import { GIFT_DESIGNS, designOf } from "./giftCardDesigns";
 export { GIFT_DESIGNS };
@@ -60,7 +60,7 @@ export async function restoreStaleReservations(): Promise<void> {
       // would let the customer pay the gift-reduced amount after the
       // balance was returned (double-spend).
       const sid = String(order?.stripe_session_id ?? "");
-      if (sid && !stripeTestMode()) {
+      if (sid && stripeConfigured()) {
         try {
           if (sid.startsWith("cs_")) {
             const s = await getStripe().checkout.sessions.retrieve(sid);
@@ -171,8 +171,8 @@ async function notifyGiftUsed(orderId: number): Promise<void> {
     `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto"><p>Hi ${esc(card.from_name)},</p><p>Good news — your Madinah Market gift card for <b>${esc(card.to_name)}</b> was used: <b>${used}</b> used, <b>${left}</b> left on the card.</p><p>Madinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786</p></div>`);
   const receiverOk = await sendEmail(card.to_email,
     `Gift card used ${used} — balance left ${left}`,
-    `Hi ${card.to_name},\n\nYour Madinah Market gift card (code ending ${ending}) was used: ${used} used, balance left ${left}.\n\nUse the remaining balance at checkout on www.denverhalal.com, in our app, or at the kiosk. No expiry. Food only, no cash refund.${footer}`,
-    `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto"><p>Hi ${esc(card.to_name)},</p><p>Your Madinah Market gift card (code ending <b>${esc(ending)}</b>) was used: <b>${used}</b> used, balance left <b>${left}</b>.</p><p>Use the remaining balance at checkout on <a href="${siteUrl()}">www.denverhalal.com</a>, in our app, or at the kiosk. No expiry. Food only, no cash refund.</p><p>Madinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786</p></div>`);
+    `Hi ${card.to_name},\n\nYour Madinah Market gift card (code ending ${ending}) was used: ${used} used, balance left ${left}.\n\nUse the remaining balance at checkout on www.denverhalal.com or at the in-store kiosk (gift-card code entry in the app is coming soon). No expiry. Food only — except that, as Colorado law provides, a remaining balance of $5.00 or less will be paid in cash on request.${footer}`,
+    `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto"><p>Hi ${esc(card.to_name)},</p><p>Your Madinah Market gift card (code ending <b>${esc(ending)}</b>) was used: <b>${used}</b> used, balance left <b>${left}</b>.</p><p>Use the remaining balance at checkout on <a href="${siteUrl()}">www.denverhalal.com</a> or at the in-store kiosk (gift-card code entry in the app is coming soon). No expiry. Food only — except that, as Colorado law provides, a remaining balance of $5.00 or less will be paid in cash on request.</p><p>Madinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786</p></div>`);
 
   // Both failed: release the claim so a later retry can send.
   if (hasNotifiedAt && !senderOk && !receiverOk) {
@@ -194,8 +194,7 @@ function cardHtml(card: GiftCardRow): string {
   </div>
   <p>Hi ${esc(card.to_name)}, ${esc(card.from_name)} sent you a Madinah Market gift card.</p>
   ${card.message ? `<p style="font-style:italic">“${esc(card.message)}”</p>` : ""}
-  <p>Use the code at checkout on <a href="${siteUrl()}">www.denverhalal.com</a>, in our app, or at the kiosk.
-  Balance stays on the card until used. No expiry. Food only, no cash refund.</p>
+  <p>Use it at checkout on <a href="${siteUrl()}">www.denverhalal.com</a> or at the in-store kiosk (gift-card code entry in the app is coming soon). Balance stays on the card until used. No expiry. Food only — except that, as Colorado law provides, a remaining balance of $5.00 or less will be paid in cash on request.</p>
   <p>3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786</p></div>`;
 }
 
@@ -206,7 +205,7 @@ export async function sendReceiverEmail(card: GiftCardRow): Promise<boolean> {
     .eq("id", card.id).is("receiver_sent_at", null).select("id").maybeSingle();
   if (!claimed) return true; // already sent / being sent
   const d = designOf(card.design);
-  const text = `Hi ${card.to_name},\n\n${card.from_name} sent you a ${formatCents(card.amount_cents)} Madinah Market gift card (${d.label}).\n${card.message ? `\n"${card.message}"\n` : ""}\nYour code: ${card.code}\nUse it at checkout on www.denverhalal.com, in our app, or at the kiosk. Balance stays on the card until used. No expiry. Food only, no cash refund.\n\nMadinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786`;
+  const text = `Hi ${card.to_name},\n\n${card.from_name} sent you a ${formatCents(card.amount_cents)} Madinah Market gift card (${d.label}).\n${card.message ? `\n"${card.message}"\n` : ""}\nYour code: ${card.code}\nUse it at checkout on www.denverhalal.com or at the in-store kiosk (gift-card code entry in the app is coming soon). Balance stays on the card until used. No expiry. Food only — except that, as Colorado law provides, a remaining balance of $5.00 or less will be paid in cash on request.\n\nMadinah Market, 3126 S Parker Rd, Aurora, CO 80014 · 720-763-0786`;
   const ok = await sendEmail(card.to_email, `🎁 You got a ${formatCents(card.amount_cents)} Madinah Market gift card!`, text, cardHtml(card));
   if (!ok) await getServiceClient().from("gift_cards").update({ receiver_sent_at: null }).eq("id", card.id);
   return ok;

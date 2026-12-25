@@ -1,18 +1,30 @@
 // Stripe server client — created lazily so the app can run (and build)
-// with no key configured. An empty STRIPE_SECRET_KEY means TEST MODE:
-// orders are marked "test_paid" by /api/test-pay with no real charge.
+// with no key configured. An empty STRIPE_SECRET_KEY means TEST MODE
+// in development only: orders are marked "test_paid" by /api/test-pay
+// with no real charge. In production a missing key is a
+// misconfiguration and payment fails closed (503) — a production
+// deploy must never silently give food away as test_paid.
 
 import Stripe from "stripe";
 
+export function stripeConfigured(): boolean {
+  return Boolean(process.env.STRIPE_SECRET_KEY);
+}
+
 export function stripeTestMode(): boolean {
-  return !process.env.STRIPE_SECRET_KEY;
+  return !stripeConfigured() && process.env.NODE_ENV !== "production";
+}
+
+/** Production deploy with no Stripe key: fail closed, never test-pay. */
+export function stripeMissingInProduction(): boolean {
+  return !stripeConfigured() && process.env.NODE_ENV === "production";
 }
 
 let stripeClient: Stripe | null = null;
 
 export function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("STRIPE_SECRET_KEY is not configured (site is in test mode)");
+  if (!key) throw new Error("STRIPE_SECRET_KEY is not configured");
   if (!stripeClient) {
     stripeClient = new Stripe(key, { apiVersion: "2025-02-24.acacia" });
   }

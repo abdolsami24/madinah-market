@@ -50,17 +50,17 @@ function item(
 
 export const MENU: MenuItem[] = [
   // ---- Platters -------------------------------------------------------------
-  item("combo-platter", "Combo Platter", "Chicken and gyros over rice with salad and sauce.", 1175, "Platters", "#5"),
-  item("chicken-shawarma-rice", "Chicken Shawarma over Rice", "Marinated chicken shawarma served over rice.", 1175, "Platters", "#6"),
-  item("lamb-gyro-rice", "Lamb Gyro over Rice", "Seasoned lamb gyro slices over rice.", 1175, "Platters", "#7"),
-  item("chicken-biryani", "Chicken Biryani", "Fragrant spiced rice with chicken.", 1175, "Platters", "#8"),
-  item("kobideh-kabob", "Kobideh Kabob", "Two skewers of seasoned ground beef kabob over rice.", 1175, "Platters", "#9"),
+  item("combo-platter", "Combo Platter", "Chicken and gyros over rice with salad and sauce.", 1199, "Platters", "#5"),
+  item("chicken-shawarma-rice", "Chicken Shawarma over Rice", "Marinated chicken shawarma served over rice.", 1199, "Platters", "#6"),
+  item("lamb-gyro-rice", "Lamb Gyro over Rice", "Seasoned lamb gyro slices over rice.", 1199, "Platters", "#7"),
+  item("chicken-biryani", "Chicken Biryani", "Fragrant spiced rice with chicken.", 1199, "Platters", "#8"),
+  item("kobideh-kabob", "Kobideh Kabob", "Two skewers of seasoned ground beef kabob over rice.", 1199, "Platters", "#9"),
   item("chicken-nuggets-fries", "Chicken Nuggets with French Fries", "7 pieces of chicken nuggets with french fries.", 899, "Platters", "#10"),
-  item("chicken-tikka-kabob", "Chicken Tikka Kabob", "Grilled marinated chicken tikka over rice.", 1175, "Platters", "#11"),
-  item("lamb-shank", "Lamb Shank over Rice", "Slow-cooked tender lamb shank over rice.", 1375, "Platters", "#12"),
-  item("sultani-kabob", "Sultani Kabob", "One skewer kobideh and one skewer chicken kabob over rice.", 1375, "Platters", "#13"),
-  item("falafel-platter", "Falafel Platter", "Falafel over rice with salad and tahini.", 1175, "Platters", "#14"),
-  item("fry-fish-rice", "Fry Fish over Rice", "Crispy fried fish served over rice.", 1175, "Platters", "#15"),
+  item("chicken-tikka-kabob", "Chicken Tikka Kabob", "Grilled marinated chicken tikka over rice.", 1199, "Platters", "#11"),
+  item("lamb-shank", "Lamb Shank over Rice", "Slow-cooked tender lamb shank over rice.", 1399, "Platters", "#12"),
+  item("sultani-kabob", "Sultani Kabob", "One skewer of kobideh and one skewer of chicken kabob over rice.", 1399, "Platters", "#13"),
+  item("falafel-platter", "Falafel Platter", "Falafel over rice with salad and tahini.", 1199, "Platters", "#14"),
+  item("fry-fish-rice", "Fry Fish over Rice", "Crispy fried fish served over rice.", 1199, "Platters", "#15"),
   item("chicken-wings-fries", "Chicken Wings with Fries", "Chicken wings served with french fries.", 899, "Platters", "#16"),
   item("family-meal-deal", "Family Meal Deal", "Serves 4–5 · Rice, 8 Kobideh Kabob, 4 Chicken Kabob, French Fries, Salad, 4 Pita Bread & 4 Coca-Cola (16.9 fl. oz)", 6999, "Platters", "#17"),
   item("family-meal-deal-large", "Family Meal Deal", "Serves 8–10 · Rice, 16 Kobideh Kabob, 8 Chicken Kabob, French Fries, Salad, 8 Pita Bread & 8 Coca-Cola (16.9 fl. oz)", 13899, "Platters", "#18"),
@@ -72,8 +72,8 @@ export const MENU: MenuItem[] = [
   item("chicken-shawarma-sandwich", "Chicken Shawarma Sandwich", "Chicken shawarma wrap with pickles and garlic sauce.", 899, "Sandwiches", "#2"),
   item("falafel-sandwich", "Falafel Sandwich", "Falafel wrap with salad and tahini sauce.", 899, "Sandwiches", "#3"),
   item("beef-burger-fries", "Beef Burger and Fries", "Beef burger served with french fries.", 899, "Sandwiches", "#4"),
-  item("kobideh-sandwich", "Kobideh Kabob Sandwich", "Ground beef kobideh skewer wrapped in fresh bread.", 999, "Sandwiches"),
-  item("chicken-kabob-sandwich", "Chicken Kabob Sandwich", "Grilled chicken kabob wrapped in fresh bread.", 999, "Sandwiches"),
+  item("kobideh-sandwich", "Kobideh Kabob Sandwich", "A ground-beef kobideh skewer wrapped in fresh bread.", 999, "Sandwiches"),
+  item("chicken-kabob-sandwich", "Chicken Kabob Sandwich", "A grilled chicken kabob skewer wrapped in fresh bread.", 999, "Sandwiches"),
 
   // ---- Hot Bread Hot Steak (Kabob) ------------------------------------------
   item("hot-steak-kobideh", "Hot Bread Hot Steak (Kobideh Kabob)", "Kobideh kabob served sizzling on hot fresh bread.", 1199, "Hot Bread Hot Steak"),

@@ -866,19 +866,36 @@ export function buildTestTicketText(nowIso: string): string {
 
 // ---- Storage (site_settings) -------------------------------------------------------
 
+/** A printer store read FAILED (vs. the row simply being absent). */
+export class PrinterStoreReadError extends Error {
+  constructor(key: string, cause?: unknown) {
+    super(`Could not read printer setting "${key}".`);
+    this.name = "PrinterStoreReadError";
+    if (cause !== undefined) this.cause = cause;
+  }
+}
+
 async function readKey(key: string): Promise<unknown> {
+  // Absent row -> null (defaults are correct for a fresh install).
+  // Read ERROR -> throw: defaulting state/config on error meant
+  // cutoff 0 + enabled true, i.e. reprinting the whole backlog
+  // (the 2026-12-17 flood) after any transient DB hiccup. Callers
+  // fail closed: no jobs, no config overwrite with defaults.
+  let data: unknown;
   try {
     const supabase = getServiceClient();
-    const { data, error } = await supabase
+    const result = await supabase
       .from("site_settings")
       .select("value")
       .eq("key", key)
       .maybeSingle();
-    if (error || !data) return null;
-    return (data as { value: unknown }).value ?? null;
-  } catch {
-    return null;
+    if (result.error) throw result.error;
+    data = result.data;
+  } catch (err) {
+    throw new PrinterStoreReadError(key, err);
   }
+  if (!data) return null;
+  return (data as { value: unknown }).value ?? null;
 }
 
 async function writeKey(key: string, value: unknown): Promise<void> {
@@ -945,7 +962,8 @@ export async function getPrinterAdminView(): Promise<PrinterAdminView> {
     test_pending: false,
     last_error: null,
     parked_count: 0,
-    enabled: true,
+    // Read failed: never present the printer as enabled by default.
+    enabled: false,
   };
   try {
     const store = await getPrinterStore();
