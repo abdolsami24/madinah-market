@@ -32,6 +32,7 @@ import {
   type SquareCheckout,
 } from "@/lib/square";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
+import { restoreGiftForOrder } from "@/lib/giftCard";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,12 @@ export async function POST(req: Request) {
             checkout.status === "CANCELED" ||
             checkout.status === "FAILED"
           ) {
+            // Terminal checkout is final: return any gift reservation
+            // before clearing. Without this the reservation stayed
+            // stuck forever (stale-restore skips orders carrying a
+            // square_checkout_id, and pay-status then only sees the
+            // cleared row). Same order as pay-cancel / pay-status.
+            await restoreGiftForOrder(orderId);
             await clearSquareOrder(orderId);
           }
         } else {
