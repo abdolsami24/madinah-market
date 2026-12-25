@@ -6,10 +6,10 @@
 //
 // Signature: base64(HMAC-SHA256(key, notification_url + raw_body)),
 // header `x-square-hmacsha256-signature`. A mismatch is a 401 — a
-// forged "paid" event must never finalize an order. While the key
-// is not set yet (setup staging), events are accepted but logged as
-// unverified, so pairing/sandbox testing can proceed before the
-// dashboard subscription exists.
+// forged "paid" event must never finalize an order. In production
+// a missing key REJECTS events (fail closed — set
+// SQUARE_WEBHOOK_SIGNATURE_KEY in Vercel); only dev/sandbox staging
+// accepts them unverified, logged as such.
 //
 // Events:
 //   terminal.checkout.updated — the driver. COMPLETED → finalize
