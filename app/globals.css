@@ -3261,3 +3261,88 @@ a.footer-line:hover { color: var(--terra); }
   color: var(--ink);
   box-shadow: var(--shadow-card);
 }
+
+/* "Complete your meal" upsell row (Sami, 2026-12-24) — compact
+   horizontal row in the bag; never pushes checkout off screen
+   (bag panel lines flex-shrink, bag step scrolls with pinned bar). */
+.complete-meal { margin: 0.75rem 0; flex-shrink: 0; }
+.complete-meal-title {
+  margin: 0 0 0.45rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.complete-meal-row {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  scrollbar-width: thin;
+}
+.complete-meal-item {
+  flex: 0 0 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  background: var(--canvas);
+  border: 1px solid var(--line-warm);
+  border-radius: 14px;
+  padding: 0.5rem 0.4rem;
+  text-align: center;
+}
+.complete-meal-item img {
+  width: 56px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.complete-meal-name { font-size: 0.8rem; font-weight: 600; line-height: 1.2; }
+.complete-meal-price { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.complete-meal-add {
+  margin-top: 0.15rem;
+  border: 1px solid var(--terra);
+  background: var(--surface);
+  color: var(--terra);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 36px;
+}
+.complete-meal-add:hover { background: var(--terra); color: #FFFEFA; }
+.bag-panel .complete-meal { margin: 0; }
+.bag-panel .complete-meal-item { flex-basis: 96px; }
+
+/* "$50 pickup = 2 FREE can soda" banner (Sami, 2026-12-24) —
+   quiet under $35, progress push $35-$49.99, earned at $50+.
+   Sits above Complete your meal in the bag; never blocks. */
+.free-soda-promo {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px dashed var(--terra);
+  border-radius: 12px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+.free-soda-promo.quiet { border-style: solid; border-color: var(--line-warm); color: var(--muted); }
+.free-soda-promo.earned { border-style: solid; background: #eef7ee; }
+.free-soda-promo-bar {
+  margin-top: 0.45rem;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line-warm);
+  overflow: hidden;
+}
+.free-soda-promo-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--terra);
+  transition: width 0.25s ease;
+}
+.free-soda-promo.earned .free-soda-promo-fill { background: #2e7d32; }
+.bag-panel .free-soda-promo { margin: 0; }
