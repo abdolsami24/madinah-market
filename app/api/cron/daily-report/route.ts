@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
 import { sendOwnerEmail } from "@/lib/email";
 import { formatCents } from "@/lib/menu";
+import { sendDueGiftCards } from "@/lib/giftCard";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +91,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "not configured" }, { status: 503 });
   }
 
+  await sendDueGiftCards();
   const { start, end, label } = denverYesterday();
   const supabase = getServiceClient();
 
