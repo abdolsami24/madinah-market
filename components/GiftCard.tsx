@@ -88,8 +88,11 @@ export default function GiftCard() {
         <button type="button" className="checkout-btn" disabled={busy || ready === null} onClick={buy}>
           {busy ? "Opening secure payment…" : `Buy gift card ${Number.isFinite(cents) ? `$${(cents / 100).toFixed(2)}` : ""}`}
         </button>
-        <p className="fee-msg">Emailed to your friend after payment. Use on website, app or kiosk.
-          Balance stays until used. No expiry. Food only, no cash refund.</p>
+        <p className="fee-msg">Emailed to your friend after payment. Use it at checkout
+          on this website or at the in-store kiosk (gift-card code entry in the app is
+          coming soon). Balance stays until used. No expiry. Food only — except that,
+          as Colorado law provides, a remaining balance of $5.00 or less will be paid
+          in cash on request.</p>
       </div>
       <div className="panel" style={{ marginTop: 16 }}>
         <h3>Check balance</h3>

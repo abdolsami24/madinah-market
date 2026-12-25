@@ -1695,7 +1695,7 @@ export default function AdminPanel() {
                       step="0.01"
                       value={edPrice}
                       onChange={(e) => setEdPrice(e.target.value)}
-                      placeholder="11.75"
+                      placeholder="11.99"
                     />
                   </div>
                   <div className="ops-field">

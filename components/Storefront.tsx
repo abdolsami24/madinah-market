@@ -686,7 +686,7 @@ export default function Storefront({
   // Loyalty earn preview — the same rule the server awards by
   // (lib/points.ts: floor(total_cents / 200), i.e. 1 point per $2).
   // Display only; the server recomputes from the final order total.
-  const earnPreview = Math.floor(total / 200);
+  const earnPreview = Math.max(0, Math.floor(total / 200));
   // Slim rewards reminder shown at the top of the bag (panel + checkout
   // bag step). Guests get a sign-in button that lands on the checkout
   // sign-in box; members get the positive "you're earning" line.
@@ -957,9 +957,15 @@ export default function Storefront({
             quote_id: String(data.quote_id),
             fee_cents: Number(data.fee_cents) || 0,
             service_fee_cents: Number(data.service_fee_cents) || 0,
+            // Nullish/finite, not ||: a free-delivery quote legitimately
+            // has delivery_charge_cents 0 while fee_cents > 0 — the old
+            // || fallback resurrected the full fee in the preview.
             delivery_charge_cents:
-              Number(data.delivery_charge_cents) ||
-              (Number(data.fee_cents) || 0) + (Number(data.service_fee_cents) || 0),
+              data.delivery_charge_cents != null &&
+              Number.isFinite(Number(data.delivery_charge_cents))
+                ? Number(data.delivery_charge_cents)
+                : (Number(data.fee_cents) || 0) +
+                  (Number(data.service_fee_cents) || 0),
             free_delivery: data.free_delivery === true,
             label: eta,
             expires_at: String(data.expires_at),
@@ -2302,7 +2308,7 @@ export default function Storefront({
                     </strong>{" "}
                     to go.
                   </span>
-                ) : pointsBalance >= 100 ? (
+                ) : pointsBalance >= 50 ? (
                   <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", cursor: "pointer" }}>
                     <input
                       type="checkbox"
