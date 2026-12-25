@@ -58,14 +58,17 @@ export async function POST(req: Request) {
   }
   if (order.square_checkout_id && squareEnvConfigured()) {
     try {
-      await cancelTerminalCheckout(order.square_checkout_id);
+      const checkout = await cancelTerminalCheckout(order.square_checkout_id);
+      if (checkout.status === "COMPLETED")
+        return NextResponse.json({ ok: true, already_paid: true });
+      if (checkout.status !== "CANCELED" && checkout.status !== "FAILED")
+        // Not final yet: keep gift reservation; webhook/poll settles.
+        return NextResponse.json({ ok: true, pending: true });
     } catch (err) {
-      // Already completed/cancelled at Square, or unreachable — the
-      // order is cleared below either way. If the payment somehow
-      // completed in the same moment, Square's COMPLETED webhook
-      // still finalizes it: finalizeSquareOrder restores a cleared
-      // order whose money actually arrived.
+      // Unknown final state: do NOT restore gift or clear — payment
+      // may have completed (double-spend) or still be live.
       console.warn("[kiosk] Square cancel failed:", err);
+      return NextResponse.json({ ok: true, pending: true });
     }
   }
   await restoreGiftForOrder(orderId);
