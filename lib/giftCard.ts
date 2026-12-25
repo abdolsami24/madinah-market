@@ -33,14 +33,26 @@ export async function giftCardsReady(): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Restore reservations abandoned >2h (cancelled Stripe/Square checkout). */
+/**
+ * Restore reservations abandoned in an unpaid checkout >15 minutes ago
+ * (customer went back from Stripe/Square and never paid), so the balance
+ * is usable again on a new order. Paid orders are never touched, and a
+ * reservation <15 min old (checkout possibly still in progress) keeps its
+ * double-spend protection.
+ */
 export async function restoreStaleReservations(): Promise<void> {
   try {
     const sb = getServiceClient();
-    const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
+    const cutoff = new Date(Date.now() - 15 * 60_000).toISOString();
     const { data } = await sb.from("gift_card_redemptions").select("order_id")
       .eq("status", "reserved").lt("created_at", cutoff).limit(50);
-    for (const r of data ?? []) await sb.rpc("restore_gift_card_for_order", { p_order_id: r.order_id });
+    for (const r of data ?? []) {
+      const { data: order } = await sb.from("orders")
+        .select("payment_status").eq("id", r.order_id).maybeSingle();
+      // Only unpaid (or vanished) orders release the reservation.
+      if (!order || order.payment_status === "unpaid")
+        await sb.rpc("restore_gift_card_for_order", { p_order_id: r.order_id });
+    }
   } catch { /* table not migrated yet */ }
 }
 
