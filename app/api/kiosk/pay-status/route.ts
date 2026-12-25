@@ -15,7 +15,7 @@
 
 import { NextResponse } from "next/server";
 import { supabaseConfigured } from "@/lib/supabase/server";
-import { isKioskUnlocked } from "@/lib/kioskLock";
+import { isKioskUnlocked, kioskPayTokenOk } from "@/lib/kioskLock";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import {
   clearSquareOrder,
@@ -43,6 +43,13 @@ export async function GET(req: Request) {
     Number(new URL(req.url).searchParams.get("order"))
   );
   if (!orderId) return bad("order is required");
+  // Same per-order token as pay-cancel (re-audit 2026-12-24): polling
+  // can finalize/clear an order, so a bare id is not enough.
+  if (
+    !kioskPayTokenOk(orderId, new URL(req.url).searchParams.get("token"))
+  ) {
+    return bad("That payment link is not valid.", 403);
+  }
 
   let order;
   try {
