@@ -22,6 +22,7 @@ import {
   bridgeJobs,
   bridgeSync,
   pairBridge,
+  PrinterStoreReadError,
 } from "@/lib/printer";
 import { sweepAutoReady } from "@/lib/autoReady";
 
@@ -101,6 +102,14 @@ export async function POST(req: Request) {
     }
   } catch (err) {
     console.error("[bridge] action failed:", err);
+    // Printer state/config unreadable: 503 and NO jobs — never fall
+    // back to default cutoff/enabled and flood the printer.
+    if (err instanceof PrinterStoreReadError) {
+      return NextResponse.json(
+        { error: "Printer state unavailable — try again shortly.", jobs: [] },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Bridge action failed" },
       { status: 400 }
