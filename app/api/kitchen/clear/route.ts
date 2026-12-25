@@ -72,6 +72,10 @@ export async function POST(req: Request) {
     .from("orders")
     .update({ kitchen_status: "cleared" })
     .in("id", ids)
+    // Paid only, like the feed: clearing a still-unpaid order would
+    // stamp it 'cleared' before payment, and it would then land in
+    // Completed (never auto-completing / texting) once paid.
+    .in("payment_status", ["paid", "test_paid"])
     .gte("created_at", startOfDay.toISOString())
     .neq("kitchen_status", "cancelled")
     .neq("kitchen_status", "cleared")
