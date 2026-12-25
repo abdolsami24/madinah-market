@@ -101,6 +101,10 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
   } catch (err) {
+    // Slow wrong pairing codes down (~1s), like the kiosk PIN routes.
+    if (body.action === "pair") {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
     console.error("[bridge] action failed:", err);
     // Printer state/config unreadable: 503 and NO jobs — never fall
     // back to default cutoff/enabled and flood the printer.
