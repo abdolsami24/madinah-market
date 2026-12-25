@@ -96,7 +96,7 @@ import { getSettings, getUnavailableIds } from "@/lib/admin";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { sendOrderToFreshKds, type FreshKdsOrder } from "@/lib/freshkds";
 import { earnPointsForPaidOrder } from "@/lib/points";
-import { isKioskUnlocked } from "@/lib/kioskLock";
+import { isKioskUnlocked, kioskPayToken } from "@/lib/kioskLock";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
 import { markOrderPaid } from "@/lib/orders";
@@ -363,8 +363,18 @@ export async function POST(req: Request) {
     if (giftCode) {
       const want = giftBalance >= totals.total_cents ? totals.total_cents : giftBalance;
       try { gift_cents = await redeemGiftForOrder(giftCode, want, orderId); }
-      catch { return bad("Gift card could not be applied. Please ask at the counter."); }
-      if (gift_cents <= 0) return bad("Gift card code is not valid or has no balance.");
+      catch {
+        // Never leave the just-saved unpaid order (or a possible gift
+        // reservation on it) behind for a retry to trip over.
+        await restoreGiftForOrder(orderId);
+        await clearSquareOrder(orderId);
+        return bad("Gift card could not be applied. Please ask at the counter.");
+      }
+      if (gift_cents <= 0) {
+        await restoreGiftForOrder(orderId);
+        await clearSquareOrder(orderId);
+        return bad("Gift card code is not valid or has no balance.");
+      }
     }
     const due_cents = totals.total_cents - gift_cents;
     if (gift_cents > 0 && due_cents === 0) {
@@ -411,6 +421,9 @@ export async function POST(req: Request) {
       order_id: orderId,
       total_cents: totals.total_cents, gift_card_cents: gift_cents, due_cents, free_soda: hasFreeSoda(lines),
       pay_status: "awaiting",
+      // Per-order token the waiting screen must present to
+      // pay-status / pay-cancel (see lib/kioskLock).
+      pay_token: kioskPayToken(orderId),
       checkout_id: checkout.id,
       // Monthly number is assigned when the card payment lands
       // (pay-status returns it); display falls back until then.
