@@ -4,7 +4,7 @@
 // matches the order total, then markOrderPaid (idempotent — same path
 // as the webhook, which also handles payment_intent.succeeded).
 import { NextResponse } from "next/server";
-import { getStripe, stripeTestMode } from "@/lib/stripe";
+import { getStripe, stripeConfigured } from "@/lib/stripe";
 import { getOrder, markOrderPaid } from "@/lib/orders";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { supabaseConfigured } from "@/lib/supabase/server";
@@ -12,7 +12,7 @@ import { supabaseConfigured } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!supabaseConfigured() || stripeTestMode()) {
+  if (!supabaseConfigured() || !stripeConfigured()) {
     return NextResponse.json({ error: "Not configured" }, { status: 503 });
   }
   let body: Record<string, unknown> = {};
