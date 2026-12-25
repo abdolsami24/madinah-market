@@ -224,7 +224,7 @@ export async function POST(req: Request) {
         // fire the pickup-ready text exactly once per order.
         const { data: prev } = await supabase
           .from("orders")
-          .select("id, customer_phone, fulfillment, kitchen_status")
+          .select("id, customer_phone, fulfillment, kitchen_status, sms_consent, monthly_key, monthly_number")
           .eq("id", orderId)
           .maybeSingle();
         const { data, error } = await supabase
