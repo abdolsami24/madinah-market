@@ -12,6 +12,7 @@ import { sendOrderToFreshKds } from "./freshkds";
 import { earnPointsForPaidOrder } from "./points";
 import { denverMonthKey } from "./orderNumber";
 import { applyGiftForOrder } from "./giftCard";
+import { markPaidWithWelcome } from "./welcomeSoda";
 
 export type OrderRow = NotifyOrder &
   ShipdayOrder & {
@@ -226,20 +227,37 @@ export async function markOrderPaid(
     }
     return { order, alreadyPaid: true };
   }
-  const { data, error } = await supabase
-    .from("orders")
-    .update({ payment_status: status })
-    .eq("id", orderId)
-    .eq("payment_status", "unpaid")
-    .select("*")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) {
-    // Lost a concurrent markOrderPaid race: winner runs side effects.
-    const fresh = await getOrder(orderId);
-    return { order: fresh ?? order, alreadyPaid: true };
+  // Atomic flip + welcome-soda claim (first paid order $10+ food
+  // = Welcome 1 FREE Can Soda, one time; lib/welcomeSoda.ts).
+  // The RPC flips unpaid -> paid and appends the $0 line in one
+  // transaction, so kitchen/printer/email can never see the paid
+  // order before its welcome line. Null = SQL not run yet / RPC
+  // error: fall back to the plain flip below, payment unchanged.
+  const rpcFlip = await markPaidWithWelcome<OrderRow>(orderId, status);
+  let updated: OrderRow;
+  if (rpcFlip) {
+    if (!rpcFlip.flipped) {
+      // Lost a concurrent markOrderPaid race: winner runs effects.
+      const fresh = await getOrder(orderId);
+      return { order: fresh ?? order, alreadyPaid: true };
+    }
+    updated = (rpcFlip.order as OrderRow | null) ?? (await getOrder(orderId)) ?? order;
+  } else {
+    const { data, error } = await supabase
+      .from("orders")
+      .update({ payment_status: status })
+      .eq("id", orderId)
+      .eq("payment_status", "unpaid")
+      .select("*")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      // Lost a concurrent markOrderPaid race: winner runs side effects.
+      const fresh = await getOrder(orderId);
+      return { order: fresh ?? order, alreadyPaid: true };
+    }
+    updated = data as OrderRow;
   }
-  const updated = data as OrderRow;
 
   // AUTO-ACCEPT (one-tap kitchen flow, 2026-11-18): a paid order is
   // "Accepted" the moment payment lands — no staff action. Only a

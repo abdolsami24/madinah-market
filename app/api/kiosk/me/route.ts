@@ -32,6 +32,7 @@ import { isFreeSodaId } from "@/lib/promo";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import { ensureProfile, getProfile } from "@/lib/profiles";
 import { getPointsStatus } from "@/lib/points";
+import { welcomeSodaEligible } from "@/lib/welcomeSoda";
 import { getPricingMenuById } from "@/lib/menuDb";
 import { getUnavailableIds } from "@/lib/admin";
 import {
@@ -160,6 +161,8 @@ export async function GET(req: Request) {
     name,
     phone: claims.phone,
     points_balance,
+    // Welcome soda preview for the bag banner (display only).
+    welcome_soda_eligible: await welcomeSodaEligible(userId),
     recent_orders,
   });
 }

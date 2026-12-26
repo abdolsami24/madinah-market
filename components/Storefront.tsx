@@ -29,7 +29,7 @@ import {
 import DishPopup from "./DishPopup";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
-import { freeSodaName, freeSodaState } from "@/lib/promo";
+import { freeSodaName, freeSodaState, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
 import { completeMealItems } from "@/lib/upsell";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import CurbsideHere from "./CurbsideHere";
@@ -253,6 +253,9 @@ export default function Storefront({
   const [siError, setSiError] = useState("");
   // Loyalty (signed-in customers only).
   const [pointsBalance, setPointsBalance] = useState<number | null>(null);
+  // Welcome soda preview (server-checked via /api/account/me):
+  // true only for a signed-in account with no prior paid order.
+  const [welcomeEligible, setWelcomeEligible] = useState<boolean | null>(null);
   const [usePoints, setUsePoints] = useState(false);
   // The $100-a-month unlock gate (rules: lib/points.ts). Null until
   // /api/account/me answers; the server re-checks at checkout anyway.
@@ -467,6 +470,7 @@ export default function Storefront({
       }
       if (p.phone) setPhone((prev) => prev || p.phone);
       if (p.default_address) setAddress((prev) => prev || p.default_address);
+      setWelcomeEligible(me.welcome_soda_eligible === true);
       // Loyalty balance for the checkout points box (rides along with /me).
       if (me.points && typeof me.points.balance === "number") {
         setPointsBalance(me.points.balance);
@@ -765,12 +769,23 @@ export default function Storefront({
     menu.some((m) => m.id === "can-soda") && !unavailableSet.has("can-soda");
   const freeSodaEarned =
     canSodaAvailable && freeSodaState(subtotal, fulfillment) === "earned";
+  const welcomeEarned =
+    canSodaAvailable && welcomeEligible === true && subtotal >= WELCOME_SODA_MIN_CENTS;
   const freeSodaJsx = canSodaAvailable ? (
-    <FreeSodaPromo subtotalCents={subtotal} fulfillment={fulfillment} />
+    <FreeSodaPromo
+      subtotalCents={subtotal}
+      fulfillment={fulfillment}
+      welcomeEligible={welcomeEligible}
+      welcomeGuest={!accountEmail}
+      onWelcomeGuest={() => {
+        setCheckoutStep(1);
+        setShowCheckout(true);
+      }}
+    />
   ) : null;
   const completeMealJsx = (
     <CompleteMeal
-      items={completeMealItems(menu, cart, unavailableSet, freeSodaEarned)}
+      items={completeMealItems(menu, cart, unavailableSet, freeSodaEarned || welcomeEarned)}
       photoOf={(item) => dishPhotos[item.id] ?? item.image}
       onAdd={(item) => addLine(item, 1, [], "")}
     />
@@ -1543,6 +1558,12 @@ export default function Storefront({
           <span>$0.00</span>
         </div>
       )}
+      {welcomeEarned && (
+        <div className="row">
+          <span>🥤 {WELCOME_SODA_NAME}</span>
+          <span>$0.00</span>
+        </div>
+      )}
       {discountPreview > 0 && (
         <div className="row">
           <span>⭐ Loyalty discount ({redeemBlocks * 50} pts)</span>
@@ -1606,6 +1627,18 @@ export default function Storefront({
         <div className="closed-banner">
           🔴 Online ordering is closed right now — please call us at{" "}
           <a href="tel:+17207630786">720-763-0786</a>. You can still browse the menu.
+        </div>
+      )}
+
+      {canSodaAvailable && (
+        <div className="promo-box">
+          <div className="promo-text">
+            <strong>🥤 Create an account — first order $10+ gets 1 FREE Can Soda!</strong>
+            <span>
+              New account, first paid order with $10 or more of food
+              (pickup or delivery). Added free — it will show on your ticket.
+            </span>
+          </div>
         </div>
       )}
 

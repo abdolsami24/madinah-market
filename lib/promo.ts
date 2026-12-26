@@ -1,4 +1,10 @@
-// Free can soda promo (Sami, 2026-12-24; stacking 2026-12-26)
+// Free can soda promos (Sami, 2026-12-24; stacking + welcome
+// 2026-12-26). Welcome: a signed-in account's FIRST paid order
+// with $10+ of food (pickup or delivery) gets a separate
+// "Welcome 1 FREE Can Soda" $0 line, one time only — claimed
+// atomically at the paid flip (lib/welcomeSoda.ts + SQL), so an
+// abandoned checkout never consumes it and two concurrent first
+// orders can never both get it. It stacks with the offer below.
 // — all day, every day, STACKING:
 //   Pickup (incl. curbside/kiosk): every $50 of food -> 2 FREE
 //     can soda ($50 = 2, $100 = 4, $150 = 6, $200 = 8, …)
@@ -63,9 +69,41 @@ export const FREE_SODA_IDS: readonly string[] = [
   DELIVERY_OFFER.id,
 ];
 
-/** Any server-added free-soda line id, any stacked quantity. */
+/** Welcome-soda line (first paid order $10+ food, one time). */
+export const WELCOME_SODA_ID = "welcome-free-can-soda";
+export const WELCOME_SODA_NAME = "Welcome 1 FREE Can Soda";
+export const WELCOME_SODA_MIN_CENTS = 1000;
+
+export function isWelcomeSodaId(id: string): boolean {
+  return id === WELCOME_SODA_ID;
+}
+
+/** Any server-added free-soda line id (stacked or welcome).
+ *  Client-sent copies (reorder/tamper) are always stripped. */
 export function isFreeSodaId(id: string): boolean {
-  return /^free-can-soda-\d+$/.test(id);
+  return /^free-can-soda-\d+$/.test(id) || isWelcomeSodaId(id);
+}
+
+/** Pure welcome rule, shared by tests/preview wording. The DB
+ *  claim (SQL) is authoritative for prior-paid/claimed state. */
+export function welcomeSodaQualifies(args: {
+  userId: string | null | undefined;
+  subtotal_cents: number;
+  canSodaAvailable: boolean;
+  hasPriorPaidOrder: boolean;
+  alreadyClaimed: boolean;
+}): boolean {
+  return (
+    !!args.userId &&
+    args.subtotal_cents >= WELCOME_SODA_MIN_CENTS &&
+    args.canSodaAvailable &&
+    !args.hasPriorPaidOrder &&
+    !args.alreadyClaimed
+  );
+}
+
+export function hasWelcomeSoda(lines: { id: string }[]): boolean {
+  return lines.some((l) => isWelcomeSodaId(l.id));
 }
 
 /** Sodas earned at this food subtotal (0 under the first step). */

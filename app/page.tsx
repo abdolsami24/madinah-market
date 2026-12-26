@@ -4,6 +4,7 @@ import {
   getDishPhotos,
   getHoursConfig,
   listPromotions,
+  getUnavailableIds,
   HERO_PHOTO_ID,
   HERO_VIDEO_ID,
 } from "@/lib/admin";
@@ -39,12 +40,15 @@ const GUEST_FAVORITES = ["kobideh-kabob", "lamb-gyro-rice", "chicken-shawarma-sa
 const POPULAR_NOW = ["combo-platter", "sultani-kabob", "lamb-shank", "chicken-tikka-kabob"];
 
 export default async function HomePage() {
-  const [menu, photos, hours, promos] = await Promise.all([
+  const [menu, photos, hours, promos, unavailable] = await Promise.all([
     getDbMenu(),
     getDishPhotos(),
     getHoursConfig(),
     listPromotions(true),
+    getUnavailableIds(),
   ]);
+  const canSodaAvailable =
+    menu.items.some((m) => m.id === "can-soda") && !unavailable.has("can-soda");
   const byId = Object.fromEntries(menu.items.map((m) => [m.id, m]));
   const pickupWins = pickupWindows(hours);
   const deliveryWins = deliveryWindows(hours);
@@ -183,6 +187,20 @@ export default async function HomePage() {
       </section>
 
       <main className="wrap">
+        {canSodaAvailable && (
+          <div className="promo-box">
+            <div className="promo-text">
+              <strong>🥤 Create an account — first order $10+ gets 1 FREE Can Soda!</strong>
+              <span>
+                New account, first paid order with $10 or more of food
+                (pickup or delivery). Added free — it will show on your ticket.
+              </span>
+              <span className="promo-dish">
+                <Link href="/menu">Order and get it →</Link>
+              </span>
+            </div>
+          </div>
+        )}
         {promos.length > 0 && (
           <section className="home-section">
             <div className="section-head">

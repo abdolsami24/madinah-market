@@ -41,6 +41,12 @@ export default async function DealsPage() {
             — $200 gets 6, $300 gets 9. Food total before tax and tip.
             Added free at checkout — it will show on your receipt.
           </span>
+          <span>
+            🎉 New account? Your first paid order with $10 or more of
+            food (pickup or delivery) gets a Welcome 1 FREE Can Soda —
+            one time only, on top of the offers above. Create an
+            account, order $10+, and it will show on your ticket.
+          </span>
           <span className="promo-dish">
             <Link href="/menu">Order and earn it →</Link>
           </span>

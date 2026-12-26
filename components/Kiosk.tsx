@@ -44,7 +44,7 @@ import { KIOSK_ATTRACT_AD } from "@/lib/kioskAttractAd";
 import { monthlyOrderNumberValue } from "@/lib/orderNumber";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
-import { freeSodaName, freeSodaState } from "@/lib/promo";
+import { freeSodaName, freeSodaState, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
 import { completeMealItems } from "@/lib/upsell";
 
 interface CartLine {
@@ -64,6 +64,7 @@ type Screen = "attract" | "order" | "done" | "paying" | "payerror";
 interface CheckInUser {
   name: string;
   points: number | null;
+  welcomeEligible: boolean;
 }
 
 /** One reorderable line, already validated + re-priced server-side. */
@@ -200,10 +201,11 @@ export default function Kiosk({
       const d = (await res.json()) as {
         name?: string | null;
         points_balance?: number | null;
+        welcome_soda_eligible?: boolean;
         recent_orders?: RecentOrder[];
       };
       const displayName = d.name?.trim() || "friend";
-      setCheckIn({ name: displayName, points: d.points_balance ?? null });
+      setCheckIn({ name: displayName, points: d.points_balance ?? null, welcomeEligible: d.welcome_soda_eligible === true });
       setRecentOrders(d.recent_orders ?? []);
       // Prefill the order name once — the kitchen calls this name out.
       if (displayName !== "friend") {
@@ -677,6 +679,8 @@ export default function Kiosk({
             setCheckIn({
               name: info.name?.trim() || "friend",
               points: info.points,
+              // Refreshed from /api/kiosk/me by loadMe right below.
+              welcomeEligible: false,
             });
             if (info.name?.trim()) {
               setName(
@@ -943,10 +947,16 @@ export default function Kiosk({
                   </div>
                 ))}
               </div>
-              {cart.length > 0 && !unavailable.has("can-soda") && <FreeSodaPromo subtotalCents={subtotal} />}
+              {cart.length > 0 && !unavailable.has("can-soda") && (
+                <FreeSodaPromo
+                  subtotalCents={subtotal}
+                  welcomeEligible={checkIn ? checkIn.welcomeEligible : null}
+                  welcomeGuest={!checkIn}
+                />
+              )}
               {cart.length > 0 && (
                 <CompleteMeal
-                  items={completeMealItems(menu, cart, unavailable, subtotal >= 5000 && !unavailable.has("can-soda"))}
+                  items={completeMealItems(menu, cart, unavailable, (subtotal >= 5000 || (checkIn?.welcomeEligible === true && subtotal >= WELCOME_SODA_MIN_CENTS)) && !unavailable.has("can-soda"))}
                   photoOf={photoOf}
                   onAdd={(item) => {
                     bumpActivity();
@@ -1002,6 +1012,12 @@ export default function Kiosk({
                 {freeSodaState(subtotal) === "earned" && !unavailable.has("can-soda") && (
                   <div>
                     <span>🥤 {freeSodaName(subtotal)}</span>
+                    <span>$0.00</span>
+                  </div>
+                )}
+                {checkIn?.welcomeEligible && subtotal >= WELCOME_SODA_MIN_CENTS && !unavailable.has("can-soda") && (
+                  <div>
+                    <span>🥤 {WELCOME_SODA_NAME}</span>
                     <span>$0.00</span>
                   </div>
                 )}

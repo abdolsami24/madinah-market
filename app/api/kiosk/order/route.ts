@@ -100,7 +100,8 @@ import { isKioskUnlocked, kioskPayToken } from "@/lib/kioskLock";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
 import { markOrderPaid } from "@/lib/orders";
-import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
+import { applyFreeSodaPromo, hasFreeSoda, WELCOME_SODA_ID, WELCOME_SODA_NAME } from "@/lib/promo";
+import { claimWelcomeForPaidOrder } from "@/lib/welcomeSoda";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import {
   cancelTerminalCheckout,
@@ -555,6 +556,25 @@ export async function POST(req: Request) {
     return bad("Could not place the order. Please ask at the counter.", 500);
   }
   const orderId = order.id as number;
+
+  // Welcome soda (checked-in first order $10+ food): this path
+  // inserts already-paid (test_paid) and never passes through
+  // markOrderPaid, so claim atomically here — before Fresh KDS,
+  // and the kitchen/printer feeds read the saved row with the
+  // line already appended. Guests (no check-in) never qualify.
+  if (kioskUser && (await claimWelcomeForPaidOrder(orderId))) {
+    lines = [
+      ...lines,
+      {
+        id: WELCOME_SODA_ID,
+        name: WELCOME_SODA_NAME,
+        qty: 1,
+        unit_price_cents: 0,
+        line_total_cents: 0,
+      },
+    ];
+    (order as { items_json?: unknown }).items_json = lines;
+  }
 
   // Fresh KDS screens (best-effort; complete no-op until configured,
   // and the function itself never throws). The kitchen feed and the

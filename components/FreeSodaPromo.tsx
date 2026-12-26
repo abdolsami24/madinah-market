@@ -19,14 +19,24 @@ import {
   freeSodaQty,
   freeSodaRemainingCents,
   freeSodaState,
+  WELCOME_SODA_MIN_CENTS,
 } from "@/lib/promo";
 
 export default function FreeSodaPromo({
   subtotalCents,
   fulfillment = "pickup",
+  welcomeEligible = null,
+  welcomeGuest = false,
+  onWelcomeGuest,
 }: {
   subtotalCents: number;
   fulfillment?: string;
+  /** Signed-in account with no prior paid order / no claim yet
+   *  (server-checked preview; claim is atomic at payment). */
+  welcomeEligible?: boolean | null;
+  /** Guest bag: prompt sign-in/create-account, no popup. */
+  welcomeGuest?: boolean;
+  onWelcomeGuest?: () => void;
 }) {
   if (subtotalCents <= 0) return null;
   const offer = freeSodaOffer(fulfillment);
@@ -43,7 +53,53 @@ export default function FreeSodaPromo({
   );
   const step = formatCents(offer.step_cents).replace(/\.00$/, "");
   const showBar = state === "near" || (state === "earned" && nearNext);
+  const welcomeRemaining = formatCents(
+    Math.max(0, WELCOME_SODA_MIN_CENTS - subtotalCents)
+  );
+  const welcomeJsx =
+    welcomeEligible === true ? (
+      <div className="free-soda-promo earned" role="status" aria-label="Welcome free soda">
+        <div className="free-soda-promo-text">
+          {subtotalCents >= WELCOME_SODA_MIN_CENTS ? (
+            <>
+              🎉 <strong>Welcome 1 FREE Can Soda!</strong>
+              <span> First order $10+ — added free, it will show on your receipt.</span>
+            </>
+          ) : (
+            <>
+              🥤 <strong>Add {welcomeRemaining} more, get your Welcome 1 FREE Can Soda!</strong>
+              <span> First order $10+ of food.</span>
+            </>
+          )}
+        </div>
+      </div>
+    ) : welcomeGuest ? (
+      <div className="free-soda-promo quiet" role="status" aria-label="Welcome free soda">
+        <div className="free-soda-promo-text">
+          {subtotalCents >= WELCOME_SODA_MIN_CENTS ? (
+            <>
+              🥤 <strong>Create an account and get 1 FREE Can Soda</strong>
+              <span> on your first order $10+! </span>
+            </>
+          ) : (
+            <>
+              🥤 <strong>Create an account — first order $10+ gets 1 FREE Can Soda!</strong>
+              <span> Add {welcomeRemaining} more food. </span>
+            </>
+          )}
+          {onWelcomeGuest ? (
+            <button type="button" className="free-soda-promo-link" onClick={onWelcomeGuest}>
+              Sign in / create account →
+            </button>
+          ) : (
+            <span>Check in to get it.</span>
+          )}
+        </div>
+      </div>
+    ) : null;
   return (
+    <>
+    {welcomeJsx}
     <div
       className={`free-soda-promo ${state}`}
       role="status"
@@ -90,5 +146,6 @@ export default function FreeSodaPromo({
         </div>
       )}
     </div>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { supabaseConfigured, verifyCustomerUser, getServiceClient } from "@/lib/supabase/server";
 import { ensureProfile } from "@/lib/profiles";
 import { getPointsStatus, getPointsHistory } from "@/lib/points";
+import { welcomeSodaEligible } from "@/lib/welcomeSoda";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,14 @@ export async function GET(req: Request) {
   } catch {
     points = null;
   }
-  return NextResponse.json({ email: user.email ?? null, profile, points });
+  return NextResponse.json({
+    email: user.email ?? null,
+    profile,
+    points,
+    // Welcome soda preview (first paid order $10+ food = 1 FREE
+    // Can Soda, one time). Display only; claim is atomic at pay.
+    welcome_soda_eligible: await welcomeSodaEligible(user.id),
+  });
 }
 
 export async function POST(req: Request) {
