@@ -144,7 +144,7 @@ struct MenuItemRow: View {
                     .font(.headline)
                     .multilineTextAlignment(.leading)
                 if let description = item.description, !description.isEmpty {
-                    Text(description)
+                    Text(description.displayDrinkLabel)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents, type MenuItem } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { minutesToInputValue, type HoursConfig } from "@/lib/hours";
 import { deliveryStatusLabel } from "@/lib/deliveryStatus";
 import { adminStatusLabel } from "@/lib/kitchenStatus";
@@ -1415,7 +1416,7 @@ export default function AdminPanel() {
                       {(line.options ?? []).map((opt, j) => (
                         <div className="line-options" key={j}>
                           <span>
-                            + {opt.name}
+                            + {displayDrinkLabel(opt.name)}
                             {opt.price_delta_cents > 0
                               ? ` (${formatCents(opt.price_delta_cents)})`
                               : ""}

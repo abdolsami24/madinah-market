@@ -5,6 +5,7 @@
 // Otherwise the email is written to the server log so nothing is silently lost.
 
 import { formatCents } from "./menu";
+import { displayDrinkLabel } from "./drinkLabel";
 import { formatMonthlyOrderNumber } from "./orderNumber";
 import { formatPickupWhenLabel } from "./hours";
 
@@ -18,7 +19,13 @@ export interface NotifyOrder {
   car_description?: string | null;
   /** Order-level checkout note (absent until order-note-schema.sql). */
   note?: string | null;
-  items_json: { name: string; qty: number; line_total_cents: number }[];
+  items_json: {
+    name: string;
+    qty: number;
+    line_total_cents: number;
+    options?: { group?: string; name: string }[];
+    instructions?: string;
+  }[];
   subtotal_cents: number;
   /** General Service Fee charged on the order (0 when off). */
   service_fee_cents?: number;
@@ -47,7 +54,11 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
     order.total_cents
   )})`;
   const lines = (order.items_json ?? [])
-    .map((l) => `  ${l.qty} x ${l.name} — ${formatCents(l.line_total_cents)}`)
+    .flatMap((l) => [
+      `  ${l.qty} x ${l.name} — ${formatCents(l.line_total_cents)}`,
+      ...(l.options ?? []).map((o) => `      + ${displayDrinkLabel(o.name)}`),
+      ...(l.instructions?.trim() ? [`      Note: ${l.instructions.trim()}`] : []),
+    ])
     .join("\n");
   const text = [
     `New order ${formatMonthlyOrderNumber(order)} — ${order.fulfillment.toUpperCase()} (${order.payment_status})`,

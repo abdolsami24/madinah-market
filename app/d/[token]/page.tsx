@@ -12,6 +12,7 @@
 import type { Metadata } from "next";
 import { getOrderByDriverToken } from "@/lib/delivery";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import DriverDeliveredButton from "@/components/DriverDeliveredButton";
 import DriverLocationShare from "@/components/DriverLocationShare";
@@ -166,6 +167,11 @@ export default async function DriverPage({
             >
               <span>
                 {line.qty} × {line.name}
+                {(line.options ?? []).map((o, j) => (
+                  <span key={j} style={{ display: "block", fontSize: "0.9rem", color: "#555" }}>
+                    + {displayDrinkLabel(o.name)}
+                  </span>
+                ))}
               </span>
               <span>{formatCents(line.line_total_cents)}</span>
             </li>

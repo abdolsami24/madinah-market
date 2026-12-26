@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { FREE_SODA_IDS } from "@/lib/promo";
 import { saveCart, type CartLine } from "@/lib/cartClient";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
@@ -450,7 +451,7 @@ export default function AccountPanel() {
                       (l) =>
                         `${l.qty} × ${l.name}` +
                         (l.options?.length
-                          ? ` (${l.options.map((op) => op.name).join(", ")})`
+                          ? ` (${l.options.map((op) => displayDrinkLabel(op.name)).join(", ")})`
                           : "")
                     )
                     .join(", ")}

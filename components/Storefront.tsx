@@ -16,6 +16,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { formatCents, type MenuItem, type SelectedOption } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { getBrowserClient } from "@/lib/supabase/client";
 import {
   CART_EVENT,
@@ -1362,7 +1363,7 @@ export default function Storefront({
         </div>
         <div className="card-body">
           <h3>{m.name}</h3>
-          <p>{m.description}</p>
+          <p>{displayDrinkLabel(m.description)}</p>
           <div className="price-row">
             <span className="price">
               {hasOptions && <span className="from">from </span>}
@@ -1433,7 +1434,7 @@ export default function Storefront({
           <div className="line-options">
             {l.cartLine.options.map((o) => (
               <span key={`${o.group}::${o.name}`}>
-                • {o.name}
+                • {displayDrinkLabel(o.name)}
                 {o.price_delta_cents > 0
                   ? ` (+${formatCents(o.price_delta_cents)})`
                   : ""}

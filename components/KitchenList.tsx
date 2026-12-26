@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { kitchenScheduledLabel } from "@/lib/hours";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import QrCode from "@/components/QrCode";
@@ -647,7 +648,7 @@ export default function KitchenList({
                     {l.qty} × {l.name}
                     {(l.options ?? []).map((opt) => (
                       <div className="k-opt" key={`${opt.group}::${opt.name}`}>
-                        + {opt.name}
+                        + {displayDrinkLabel(opt.name)}
                       </div>
                     ))}
                     {l.instructions && (

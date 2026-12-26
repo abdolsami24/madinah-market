@@ -1102,7 +1102,12 @@ export interface DriverOrder {
   delivery_address: string | null;
   delivery_provider: string | null;
   delivery_status: string | null;
-  items_json: { name: string; qty: number; line_total_cents: number }[];
+  items_json: {
+    name: string;
+    qty: number;
+    line_total_cents: number;
+    options?: { group?: string; name: string }[];
+  }[];
   total_cents: number;
   note?: string | null;
   sms_consent?: boolean | null;

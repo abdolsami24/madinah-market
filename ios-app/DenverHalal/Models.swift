@@ -52,3 +52,25 @@ struct OptionChoice: Decodable {
         case hidePrice = "hide_price"
     }
 }
+
+// Display-only drink wording (mirrors lib/drinkLabel.ts): the 16.9 oz
+// Coca-Cola / Diet Coke in Meal Deals and Family Meal Deals is a
+// BOTTLE. Stored option names are the checkout identity and never
+// change; only what the customer reads is relabeled.
+extension String {
+    var displayDrinkLabel: String {
+        var s = self
+        let rules: [(String, String)] = [
+            ("Coca-Cola\\s*\\(Regular\\)\\s*,\\s*16\\.9\\s*fl\\.?\\s*oz", "Bottle Coca-Cola (16.9 fl. oz)"),
+            ("Diet Coke\\s*,\\s*16\\.9\\s*fl\\.?\\s*oz", "Bottle Diet Coke (16.9 fl. oz)"),
+            ("(\\d+\\s+)Coca-Cola\\s*\\(16\\.9\\s*fl\\.?\\s*oz\\)", "$1Bottle Coca-Cola (16.9 fl. oz)"),
+            ("(\\d+\\s*×\\s*)Coca-Cola\\s*\\(Regular\\)", "$1Bottle Coca-Cola"),
+            ("(\\d+\\s*×\\s*)Diet Coke", "$1Bottle Diet Coke"),
+        ]
+        for (pattern, template) in rules {
+            s = s.replacingOccurrences(of: pattern, with: template,
+                                       options: [.regularExpression, .caseInsensitive])
+        }
+        return s
+    }
+}

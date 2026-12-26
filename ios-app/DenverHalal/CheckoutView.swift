@@ -122,7 +122,7 @@ struct CheckoutView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(line.name).font(.headline)
                             if !line.options.isEmpty {
-                                Text(line.options.map(\.name).joined(separator: ", "))
+                                Text(line.options.map { $0.name.displayDrinkLabel }.joined(separator: ", "))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             if !line.instructions.isEmpty {

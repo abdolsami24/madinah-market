@@ -36,6 +36,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCents, type MenuItem } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { optionsSignature, type SelectedOption } from "@/lib/menuOptions";
 import { computeServiceFeeCents, type ServiceFeeConfig } from "@/lib/feePricing";
 import { taxFor } from "@/lib/pricing";
@@ -904,7 +905,7 @@ export default function Kiosk({
                       <strong>{l.name}</strong>
                       {l.options.length > 0 && (
                         <span className="kiosk-bag-opts">
-                          {l.options.map((o) => o.name).join(" · ")}
+                          {l.options.map((o) => displayDrinkLabel(o.name)).join(" · ")}
                         </span>
                       )}
                       <span className="kiosk-bag-unit">
@@ -1288,7 +1289,7 @@ function OptionSheet({
               {item.number && <span className="kiosk-num">{item.number}</span>}
               {item.name}
             </h3>
-            {item.description && <p>{item.description}</p>}
+            {item.description && <p>{displayDrinkLabel(item.description)}</p>}
             <strong className="kiosk-sheet-price">
               {formatCents(item.price_cents)}
             </strong>
@@ -1321,7 +1322,7 @@ function OptionSheet({
                     <span className={`kiosk-box${g.single ? " radio" : ""}`}>
                       {on ? "✓" : ""}
                     </span>
-                    <span className="kiosk-choice-name">{c.name}</span>
+                    <span className="kiosk-choice-name">{displayDrinkLabel(c.name)}</span>
                     {!c.hide_price && c.price_delta_cents !== 0 && (
                       <span className="kiosk-choice-price">
                         {c.price_delta_cents > 0 ? "+" : "−"}

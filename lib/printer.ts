@@ -31,6 +31,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import { getServiceClient } from "./supabase/server";
 import { formatCents, MENU_BY_ID } from "./menu";
+import { displayDrinkLabel } from "./drinkLabel";
 import { getPricingMenuById } from "./menuDb";
 import { formatDenverTime, isNextDaySchedule } from "./hours";
 import { encodeQr, qrModuleString } from "./qrcode";
@@ -703,14 +704,15 @@ function denverDateTime(iso: string): string {
  * Shortens an option/extra name so it fits ONE ticket line
  * ("  + " + name <= W). Ticket-only wording; e.g.
  * "Meal Deal - Pita Bread + Coca-Cola (Regular), 16.9 fl. oz"
- * becomes "Meal Deal Pita+Coke".
+ * becomes "Meal Deal Pita+Bottle Coke" — bottle vs can must be
+ * readable on the ticket (Sami, 2026-12-25).
  */
 function shortenOption(name: string): string {
   const max = W - 4;
-  let s = name
+  let s = displayDrinkLabel(name)
     .replace(/[—–]/g, "-")
     .replace(/\(regular\)/gi, "")
-    .replace(/,?\s*16\.9\s*fl\.?\s*oz/gi, "")
+    .replace(/\s*\(?16\.9\s*fl\.?\s*oz\)?/gi, "")
     .replace(/coca-cola/gi, "Coke")
     .replace(/french fries/gi, "Fries")
     .replace(/pita bread/gi, "Pita")

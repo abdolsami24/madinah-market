@@ -9,7 +9,7 @@ struct DealsView: View {
                 card("Free Delivery — order $79.99 or more",
                      "Order $79.99 or more and your delivery is on us — fresh kabobs, zero delivery fee!")
                 card("Meal Deal",
-                     "Add a Meal Deal to any platter — pita bread + Coca-Cola.")
+                     "Add a Meal Deal to any platter — pita bread + Bottle Coca-Cola.")
                 card("Loyalty points",
                      "Signed-in customers earn loyalty points on every paid order.")
             }

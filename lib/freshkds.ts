@@ -42,6 +42,7 @@
 import { getServiceClient } from "./supabase/server";
 import { normalizePhone } from "./shipday";
 import { formatCents, MENU_BY_ID } from "./menu";
+import { displayDrinkLabel } from "./drinkLabel";
 import { getPricingMenuById } from "./menuDb";
 import { freshKdsMode } from "./fulfillment";
 import {
@@ -287,7 +288,7 @@ export function buildFreshKdsPayload(
         name: num && !line.name.startsWith("#") ? `${num} ${line.name}` : line.name,
         qty: line.qty,
         price: formatCents(unitWithOptions),
-        mods: (line.options ?? []).map((o) => ({ name: o.name, qty: 1 })),
+        mods: (line.options ?? []).map((o) => ({ name: displayDrinkLabel(o.name), qty: 1 })),
       };
       if (line.instructions?.trim()) {
         item.specialInstructions = line.instructions.trim();

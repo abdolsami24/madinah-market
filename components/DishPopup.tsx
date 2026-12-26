@@ -11,6 +11,7 @@
 
 import { useMemo, useState } from "react";
 import { formatCents, type MenuItem, type SelectedOption } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 
 export default function DishPopup({
   item,
@@ -83,7 +84,7 @@ export default function DishPopup({
             {item.number && <span className="num">{item.number}</span>}
             {item.name}
           </h3>
-          <p className="popup-desc">{item.description}</p>
+          <p className="popup-desc">{displayDrinkLabel(item.description)}</p>
           <p className="popup-price">{formatCents(item.price_cents)}</p>
 
           <div className="popup-scroll">
@@ -99,7 +100,7 @@ export default function DishPopup({
                       checked={selected.has(key)}
                       onChange={() => toggle(g.name, c.name)}
                     />
-                    <span className="opt-name">{c.name}</span>
+                    <span className="opt-name">{displayDrinkLabel(c.name)}</span>
                     {!c.hide_price && (
                       <span className="opt-price">
                         {c.price_delta_cents > 0

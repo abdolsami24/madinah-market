@@ -30,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import KitchenOptionsMenu from "@/components/KitchenOptionsMenu";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { formatDenverTime, isNextDaySchedule, kitchenScheduledLabel } from "@/lib/hours";
 import QrCode from "@/components/QrCode";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
@@ -570,7 +571,7 @@ export default function KitchenBoard({
                       {l.qty} × {l.name}
                       {(l.options ?? []).map((opt) => (
                         <div className="k-opt" key={`${opt.group}::${opt.name}`}>
-                          + {opt.name}
+                          + {displayDrinkLabel(opt.name)}
                         </div>
                       ))}
                       {l.instructions && (

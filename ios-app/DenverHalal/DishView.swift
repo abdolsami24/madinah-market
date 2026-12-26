@@ -53,7 +53,7 @@ struct DishView: View {
                             .foregroundStyle(Theme.terracotta)
                     }
                     if let d = item.description, !d.isEmpty {
-                        Text(d).foregroundStyle(.secondary)
+                        Text(d.displayDrinkLabel).foregroundStyle(.secondary)
                     }
                     HStack {
                         Text("Quantity")
@@ -80,7 +80,7 @@ struct DishView: View {
                                           ? "checkmark.circle.fill" : "circle")
                                         .foregroundStyle(selected.contains(key(group, choice))
                                                          ? Theme.terracotta : .secondary)
-                                    Text(choice.name).foregroundStyle(.primary)
+                                    Text(choice.name.displayDrinkLabel).foregroundStyle(.primary)
                                     Spacer()
                                     if choice.hidePrice != true && choice.priceDeltaCents != 0 {
                                         Text("+\(centsText(choice.priceDeltaCents))")

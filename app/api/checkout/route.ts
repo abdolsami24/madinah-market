@@ -31,6 +31,7 @@ import {
   freeDeliveryApplies,
 } from "@/lib/feePricing";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { getServiceClient, supabaseConfigured, verifyCustomerUser } from "@/lib/supabase/server";
 import { getStripe, siteUrl, stripeMissingInProduction, stripeTestMode } from "@/lib/stripe";
 import { getPointsStatus, redemptionFor, redeemPointsForOrder, refundPointsForOrder } from "@/lib/points";
@@ -610,7 +611,7 @@ export async function POST(req: Request) {
         unit_amount: Math.round(l.line_total_cents / l.qty),
         product_data: {
           name: l.options?.length
-            ? `${l.name} (${l.options.map((o) => o.name).join(", ")})`.slice(0, 120)
+            ? `${l.name} (${l.options.map((o) => displayDrinkLabel(o.name)).join(", ")})`.slice(0, 120)
             : l.name,
         },
       },

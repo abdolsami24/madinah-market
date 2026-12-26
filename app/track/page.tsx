@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import CurbsideHere from "@/components/CurbsideHere";
 import {
   deliveryStatusLabel,
@@ -344,7 +345,7 @@ export default function TrackPage() {
                 </div>
                 {(l.options ?? []).map((o) => (
                   <div className="line-options" key={`${o.group}::${o.name}`}>
-                    <span>• {o.name}</span>
+                    <span>• {displayDrinkLabel(o.name)}</span>
                   </div>
                 ))}
                 {l.instructions && <div className="line-note">“{l.instructions}”</div>}
