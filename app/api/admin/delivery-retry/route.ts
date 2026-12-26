@@ -54,6 +54,7 @@ export async function POST(req: Request) {
     delivery_provider?: string | null;
     shipday_order_id?: string | null;
     shipday_status?: string | null;
+    driver_token?: string | null;
   };
   if (row.fulfillment !== "delivery") {
     return NextResponse.json({ error: "That order is not a delivery order." }, { status: 400 });
@@ -87,13 +88,29 @@ export async function POST(req: Request) {
   // DoorDash retry/refresh below touch them. "Retry" simply
   // re-registers the house order (status + driver token); "refresh"
   // reports the status the driver page last set.
-  if ((row as { delivery_provider?: string | null }).delivery_provider === "house") {
+  // Legacy house orders (pre-provider-column) have provider null but
+  // a driver_token — without this they fell through to a real
+  // DoorDash dispatch (duplicate courier + charge) on retry.
+  if (
+    row.delivery_provider === "house" ||
+    (row.delivery_provider == null && row.driver_token != null)
+  ) {
     if (action === "refresh") {
       return NextResponse.json({ ok: true, delivery_status: row.delivery_status ?? "pending" });
     }
     await registerHouseDelivery(row as { id: number; driver_token?: string | null });
     await logAudit(actor, "delivery.house_register", { order_id: orderId });
     return NextResponse.json({ ok: true });
+  }
+
+  // test_paid (kiosk pay-at-counter / test) must never create a REAL
+  // external courier. House re-register above is internal and safe;
+  // Shipday/DoorDash retry requires a genuinely paid order.
+  if (action === "retry" && row.payment_status !== "paid") {
+    return NextResponse.json(
+      { error: "Only a paid (not test) order can be dispatched to a courier." },
+      { status: 400 }
+    );
   }
 
   // Shipday orders dispatch through Shipday, never DoorDash (the
@@ -106,7 +123,8 @@ export async function POST(req: Request) {
   // Without it, retry fell through to DoorDash for a Shipday order.
   if (
     row.delivery_provider === "shipday" ||
-    (row.delivery_provider == null && row.shipday_status != null)
+    (row.delivery_provider == null &&
+      (row.shipday_status != null || row.shipday_order_id != null))
   ) {
     if (action === "refresh") {
       return NextResponse.json({

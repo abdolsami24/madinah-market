@@ -106,7 +106,10 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ ok: true });
   }
-  if (!supabaseConfigured()) return NextResponse.json({ ok: true });
+  if (!supabaseConfigured()) {
+    // 500 = DoorDash retries; 200 here lost the status for good.
+    return NextResponse.json({ ok: false, error: "no_database" }, { status: 500 });
+  }
 
   const externalId =
     typeof payload.external_delivery_id === "string" ? payload.external_delivery_id : "";
@@ -120,41 +123,47 @@ export async function POST(req: Request) {
       .replace(/[\s-]+/g, "_");
     status = EVENT_TO_STATUS[eventName] ?? "";
   }
-  let applied = false;
+  // AUDIT 2026-12-26: in LIVE mode the payload status is never
+  // applied directly. The old order (apply payload, then re-fetch)
+  // let a stale/forged-but-verified "delivered" fire the customer
+  // SMS before the API could contradict it — forward-only claims
+  // cannot un-send a text. Fetch first; apply only the API status
+  // and API tracking URL. Fetch failure = 500 so DoorDash retries.
+  if (doordashMode() === "live") {
+    let current: Awaited<ReturnType<typeof getDoorDashDelivery>>;
+    try {
+      current = await getDoorDashDelivery(externalId);
+    } catch (err) {
+      console.warn("[doordash-webhook] status re-fetch failed:", err);
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+    if (!current) {
+      // API knows no such delivery/status — nothing authoritative
+      // to apply; acknowledge so DoorDash stops retrying a ghost.
+      return NextResponse.json({ ok: true, ignored: "unknown_delivery" });
+    }
+    try {
+      await applyDeliveryStatusByExternalId(externalId, current.delivery_status);
+    } catch (err) {
+      console.error("[doordash-webhook] apply failed:", err);
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+    if (current.tracking_url) {
+      await saveTrackingUrlByExternalId(externalId, current.tracking_url);
+    }
+    return NextResponse.json({ ok: true });
+  }
+  // Mock mode: payload is the simulation; apply as before.
   if (status) {
     try {
-      applied = await applyDeliveryStatusByExternalId(externalId, status);
+      await applyDeliveryStatusByExternalId(externalId, status);
     } catch (err) {
-      // 500 = DoorDash retries; a swallowed failure loses the status.
       console.error("[doordash-webhook] apply failed:", err);
       return NextResponse.json({ ok: false }, { status: 500 });
     }
   }
-  // DoorDash payloads carry the live-map URL — keep ours fresh so
-  // the customer track page and Admin can show it.
   if (typeof payload.tracking_url === "string" && payload.tracking_url) {
     await saveTrackingUrlByExternalId(externalId, payload.tracking_url);
-  }
-  // Defense in depth (live): the API's own status is authoritative.
-  if (doordashMode() === "live") {
-    try {
-      const current = await getDoorDashDelivery(externalId);
-      if (current && current.delivery_status !== status) {
-        applied = false;
-        applied = await applyDeliveryStatusByExternalId(
-          externalId,
-          current.delivery_status
-        );
-      }
-      if (current?.tracking_url) {
-        await saveTrackingUrlByExternalId(externalId, current.tracking_url);
-      }
-    } catch (err) {
-      console.warn("[doordash-webhook] status re-fetch failed:", err);
-      // Nothing was applied from the payload either — ask DoorDash
-      // to retry rather than dropping the event.
-      if (!applied) return NextResponse.json({ ok: false }, { status: 500 });
-    }
   }
   return NextResponse.json({ ok: true });
 }

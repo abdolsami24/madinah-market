@@ -128,6 +128,28 @@ export async function POST(req: Request) {
     return NextResponse.json({ found: false });
   }
 
+  // AUDIT 2026-12-26: live-tracking data is only for a delivery
+  // still in progress. The house driver's last GPS fix (often their
+  // home) and the courier live-map link must not stay readable
+  // forever behind order-number+phone, and a GPS fix older than
+  // 30 minutes is not "live" — suppress it rather than showing a
+  // stale pin. Fields stay present (null) so the page is unchanged.
+  const trackRef = Math.max(
+    Date.parse(String(resolved.created_at ?? "")) || 0,
+    Date.parse(String(resolved.scheduled_for ?? "")) || 0
+  );
+  const deliveryActive =
+    resolved.fulfillment === "delivery" &&
+    !["delivered", "cancelled", "failed"].includes(
+      String(resolved.delivery_status ?? "")
+    ) &&
+    resolved.kitchen_status !== "cancelled" &&
+    (trackRef === 0 || Date.now() - trackRef < 48 * 60 * 60 * 1000);
+  const gpsFresh =
+    deliveryActive &&
+    !!resolved.driver_loc_at &&
+    Date.now() - (Date.parse(resolved.driver_loc_at) || 0) < 30 * 60 * 1000;
+
   return NextResponse.json({
     found: true,
     order: {
@@ -167,14 +189,12 @@ export async function POST(req: Request) {
       delivery_status: resolved.delivery_status ?? null,
       // Live tracking: DoorDash's live-map URL + the house driver's
       // latest GPS fix (delivery orders only).
-      delivery_tracking_url:
-        resolved.fulfillment === "delivery" ? (resolved.delivery_tracking_url ?? null) : null,
-      driver_lat:
-        resolved.fulfillment === "delivery" ? (resolved.driver_lat ?? null) : null,
-      driver_lng:
-        resolved.fulfillment === "delivery" ? (resolved.driver_lng ?? null) : null,
-      driver_loc_at:
-        resolved.fulfillment === "delivery" ? (resolved.driver_loc_at ?? null) : null,
+      delivery_tracking_url: deliveryActive
+        ? (resolved.delivery_tracking_url ?? null)
+        : null,
+      driver_lat: gpsFresh ? (resolved.driver_lat ?? null) : null,
+      driver_lng: gpsFresh ? (resolved.driver_lng ?? null) : null,
+      driver_loc_at: gpsFresh ? (resolved.driver_loc_at ?? null) : null,
       created_at: resolved.created_at,
     },
   });

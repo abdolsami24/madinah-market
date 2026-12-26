@@ -5,3 +5,8 @@ out
 .env*.local
 *.log
 .DS_Store
+.env
+.env.*
+!.env.example
+bridge-config.json
+tsconfig.tsbuildinfo

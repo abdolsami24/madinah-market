@@ -2,7 +2,8 @@
 // If EMAIL_API_URL + EMAIL_API_KEY are set (for example a Resend-style HTTP
 // API that accepts {from, to, subject, text}), the email is sent through it.
 // The sender is EMAIL_FROM (default: Madinah Market <orders@taqwaacenter.com>).
-// Otherwise the email is written to the server log so nothing is silently lost.
+// Otherwise only the subject is logged (2026-12-26: bodies carry customer
+// PII and must not land in server logs) and the caller sees false.
 
 import { formatCents } from "./menu";
 import { displayDrinkLabel } from "./drinkLabel";
@@ -143,7 +144,13 @@ export async function sendOwnerEmail(subject: string, text: string): Promise<boo
       console.error("[owner-email] send failed, falling back to log:", err);
     }
   }
-  console.log(`[owner-email] To: ${to}\nSubject: ${subject}\n${text}`);
+  // AUDIT 2026-12-26: never log the body — owner alerts carry the
+  // customer's name, phone, delivery address and notes, and server
+  // logs are not the owner's mailbox. Subject only (it carries the
+  // order number/total, no customer PII).
+  console.error(
+    `[owner-email] NOT sent (email API unconfigured/failed). Subject: ${cleanHeader(subject)}`
+  );
   return false;
 }
 

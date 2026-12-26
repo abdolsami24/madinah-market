@@ -21,18 +21,26 @@ alter table public.orders
 create index if not exists orders_user_id_idx
   on public.orders (user_id, created_at desc);
 
--- IMPORTANT: accounts that exist TODAY with NO profile row (the kitchen
--- login) become staff, so the kitchen board keeps working. Existing
--- profiles are NEVER touched (on conflict do nothing) — re-running this
--- file can no longer promote a customer to staff. Accounts created after
--- this (customers signing up on the website) default to 'customer' and
--- can never open the kitchen. Do not re-run this file once customers
--- exist without profiles: they would be inserted as staff.
--- RE-AUDIT 2026-12-24: bootstrap ONLY when profiles is completely
--- empty. The unguarded insert promoted every profile-less account
--- (e.g. customers who signed up but never opened /account) to
--- 'staff' if this file was ever re-run after customers existed.
+-- AUDIT 2026-12-26 (slice B): bootstrap ONLY the two fixed role
+-- accounts (same allowlist the API enforces in lib/supabase/server.ts).
+-- The previous version promoted EVERY profile-less auth user to
+-- 'staff' whenever profiles happened to be empty — including
+-- customers who signed up but never opened /account. Existing
+-- profiles are never touched (on conflict do nothing), and no other
+-- account can be promoted by re-running this file. The kitchen
+-- account gets 'kitchen' only if the role check already allows it
+-- (kitchen-role-schema.sql); on a fresh database where it does not
+-- yet, that one insert is skipped instead of failing the file.
 insert into public.profiles (id, role)
   select id, 'staff' from auth.users
-  where not exists (select 1 from public.profiles)
+  where lower(email) = 'abdolsami24@gmail.com'
   on conflict (id) do nothing;
+do $$
+begin
+  insert into public.profiles (id, role)
+    select id, 'kitchen' from auth.users
+    where lower(email) = 'market3126@gmail.com'
+    on conflict (id) do nothing;
+exception
+  when check_violation then null; -- run kitchen-role-schema.sql, then re-run
+end $$;

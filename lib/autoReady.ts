@@ -38,20 +38,43 @@ export async function sweepAutoReady(): Promise<void> {
   try {
     const supabase = getServiceClient();
     const cutoff = new Date(now - AUTO_READY_AFTER_MS).toISOString();
-    const { data, error } = await supabase
-      .from("orders")
-      .select("*")
-      .in("payment_status", ["paid", "test_paid"])
-      .in("kitchen_status", ACTIVE_STATUSES)
-      .or(`scheduled_for.is.null,scheduled_for.lt.${cutoff}`)
-      .lt("created_at", cutoff)
-      .order("created_at", { ascending: true })
-      .limit(5);
-    if (error) {
-      console.error("[auto-ready] query failed:", error);
+    // AUDIT 2026-12-26: stale orders (>4h past their reference time)
+    // must be excluded IN THE QUERY, not skipped after limit(5) —
+    // five stale active orders otherwise filled every sweep forever
+    // and newer orders never auto-completed / never got the ready
+    // text. Two queries because the reference time differs: ASAP
+    // counts from created_at, scheduled from scheduled_for (a
+    // scheduled order placed yesterday for today must still sweep,
+    // so created_at cannot be windowed for those).
+    const staleBefore = new Date(now - 4 * 60 * 60 * 1000).toISOString();
+    const base = () =>
+      supabase
+        .from("orders")
+        .select("*")
+        .in("payment_status", ["paid", "test_paid"])
+        .in("kitchen_status", ACTIVE_STATUSES)
+        .lt("created_at", cutoff);
+    const [asap, scheduled] = await Promise.all([
+      base()
+        .is("scheduled_for", null)
+        .gte("created_at", staleBefore)
+        .order("created_at", { ascending: true })
+        .limit(5),
+      base()
+        .gte("scheduled_for", staleBefore)
+        .lt("scheduled_for", cutoff)
+        .order("scheduled_for", { ascending: true })
+        .limit(5),
+    ]);
+    if (asap.error || scheduled.error) {
+      console.error("[auto-ready] query failed:", asap.error ?? scheduled.error);
       return;
     }
-    for (const order of data ?? []) {
+    const seen = new Set<number>();
+    const data = [...(asap.data ?? []), ...(scheduled.data ?? [])].filter(
+      (o) => !seen.has(o.id) && seen.add(o.id)
+    );
+    for (const order of data) {
       const ref = new Date(order.scheduled_for ?? order.created_at).getTime();
       if (!Number.isFinite(ref) || now - ref > 4 * 60 * 60 * 1000) continue;
       // Conditional flip: only the first completer wins, so a chef's

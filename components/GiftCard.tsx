@@ -32,7 +32,17 @@ export default function GiftCard() {
   }, []);
 
   async function buy() {
-    setError(""); setBusy(true);
+    setError("");
+    if (!Number.isFinite(cents) || cents < 500 || cents > 50000) {
+      setError("Enter a gift card amount between $5 and $500."); return;
+    }
+    if (!form.from_name.trim() || !form.from_email.trim() || !form.to_name.trim() || !form.to_email.trim()) {
+      setError("Please fill in your name and email, and your friend's name and email."); return;
+    }
+    if (form.delivery_date && form.delivery_date < new Date().toLocaleDateString("en-CA")) {
+      setError("Delivery date cannot be in the past."); return;
+    }
+    setBusy(true);
     try {
       const res = await fetch("/api/gift-card", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ design, amount_cents: cents, ...form, delivery_date: form.delivery_date || undefined }) });
@@ -43,14 +53,18 @@ export default function GiftCard() {
   }
   async function check() {
     setBalance("Checking…");
-    const res = await fetch(`/api/gift-card?code=${encodeURIComponent(checkCode.trim())}`);
-    const data = await res.json();
-    setBalance(res.ok ? `Balance: $${(data.balance_cents / 100).toFixed(2)}` : data.error || "Not found");
+    try {
+      const res = await fetch(`/api/gift-card?code=${encodeURIComponent(checkCode.trim())}`);
+      const data = await res.json().catch(() => ({}));
+      setBalance(res.ok ? `Balance: $${(data.balance_cents / 100).toFixed(2)}` : data.error || "Not found");
+    } catch {
+      setBalance("Could not check the balance — please try again.");
+    }
   }
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const field = (label: string, k: keyof typeof form, type = "text") => (
-    <div className="field"><label>{label}</label>
-      <input type={type} value={form[k]} onChange={(e) => set(k, e.target.value)} /></div>
+    <div className="field"><label htmlFor={`gift-${k}`}>{label}</label>
+      <input id={`gift-${k}`} type={type} value={form[k]} onChange={(e) => set(k, e.target.value)} /></div>
   );
 
   if (ready === false) return <div className="panel"><h3>🎁 Gift cards coming soon</h3>
@@ -77,14 +91,14 @@ export default function GiftCard() {
             <button type="button" key={a} className={!custom && amount === a ? "active" : ""}
               onClick={() => { setAmount(a); setCustom(""); }}>${a / 100}</button>))}
         </div>
-        <div className="field"><label>Custom amount $ ($5–$500)</label>
-          <input type="number" min="5" max="500" step="1" value={custom} onChange={(e) => setCustom(e.target.value)} /></div>
+        <div className="field"><label htmlFor="gift-custom-amount">Custom amount $ ($5–$500)</label>
+          <input id="gift-custom-amount" type="number" min="5" max="500" step="1" value={custom} onChange={(e) => setCustom(e.target.value)} /></div>
         <h3>3. From / To</h3>
         {field("From (your name) *", "from_name")}{field("Your email *", "from_email", "email")}
         {field("To (friend name) *", "to_name")}{field("Friend email *", "to_email", "email")}
         {field("Message (optional)", "message")}
         {field("Delivery date (blank = today)", "delivery_date", "date")}
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error" role="alert">{error}</div>}
         <button type="button" className="checkout-btn" disabled={busy || ready === null} onClick={buy}>
           {busy ? "Opening secure payment…" : `Buy gift card ${Number.isFinite(cents) ? `$${(cents / 100).toFixed(2)}` : ""}`}
         </button>
@@ -96,10 +110,10 @@ export default function GiftCard() {
       </div>
       <div className="panel" style={{ marginTop: 16 }}>
         <h3>Check balance</h3>
-        <div className="field"><label>Gift card code</label>
-          <input value={checkCode} onChange={(e) => setCheckCode(e.target.value)} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX" /></div>
+        <div className="field"><label htmlFor="gift-check-code">Gift card code</label>
+          <input id="gift-check-code" value={checkCode} onChange={(e) => setCheckCode(e.target.value)} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX" autoComplete="off" /></div>
         <button type="button" className="checkout-btn" onClick={check}>Check balance</button>
-        {balance && <p className="fee-msg">{balance}</p>}
+        {balance && <p className="fee-msg" role="status">{balance}</p>}
       </div>
     </div>
   );

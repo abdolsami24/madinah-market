@@ -81,7 +81,8 @@ export async function POST(req: Request) {
 
   try {
     if (!supabaseConfigured()) {
-      return NextResponse.json({ ok: true });
+      // 500 = Square retries; 200 here lost a paid checkout for good.
+      return NextResponse.json({ ok: false, error: "no_database" }, { status: 500 });
     }
     if (event.type === "terminal.checkout.updated") {
       const raw = event.data?.object?.checkout;

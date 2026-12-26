@@ -77,7 +77,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, ignored: "no_order_ref" });
   }
   if (!supabaseConfigured()) {
-    return NextResponse.json({ ok: true, ignored: "no_database" });
+    // 500 = Shipday retries; 200 here lost the status for good.
+    return NextResponse.json({ ok: false, error: "no_database" }, { status: 500 });
   }
   try {
     const applied = await applyShipdayStatus({

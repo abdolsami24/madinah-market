@@ -622,6 +622,10 @@ export interface DeliveryOrderLike {
   delivery_external_id?: string | null;
   delivery_quote_id?: string | null;
   delivery_status?: string | null;
+  delivery_provider?: string | null;
+  shipday_order_id?: string | null;
+  driver_token?: string | null;
+  payment_status?: string | null;
   sms_consent?: boolean | null;
   monthly_key?: string | null;
   monthly_number?: number | null;
@@ -669,9 +673,32 @@ export async function dispatchDeliveryForOrder(
 ): Promise<{ ok: boolean; already?: boolean; error?: string }> {
   if (order.fulfillment !== "delivery") return { ok: false, error: "not a delivery order" };
   if (order.delivery_external_id) return { ok: true, already: true };
+  // AUDIT 2026-12-26 defense-in-depth: this is the DoorDash dispatch.
+  // A house/Shipday order (incl. legacy rows identified only by
+  // driver_token / shipday_order_id) must never fall through here —
+  // that creates a duplicate courier and overwrites the provider.
+  if (
+    order.delivery_provider === "house" ||
+    order.delivery_provider === "shipday" ||
+    order.driver_token != null ||
+    order.shipday_order_id != null
+  ) {
+    return { ok: false, error: "order belongs to house/Shipday delivery, not DoorDash" };
+  }
+  // A test/unpaid order must never create a real courier in prod.
+  if (
+    process.env.NODE_ENV === "production" &&
+    order.payment_status != null &&
+    order.payment_status !== "paid"
+  ) {
+    return { ok: false, error: "only a paid order can be dispatched to DoorDash" };
+  }
   const quote = order.delivery_quote_id
     ? await loadStoredQuote(order.delivery_quote_id)
     : null;
+  if (quote && (quote.provider_mode === "house" || quote.provider_mode === "shipday")) {
+    return { ok: false, error: "stored quote belongs to house/Shipday delivery, not DoorDash" };
+  }
   const externalId = quote?.quote_id ?? `order-${order.id}`;
   try {
     const result = await dispatchDoorDashDelivery({
@@ -1111,6 +1138,9 @@ export interface DriverOrder {
   total_cents: number;
   note?: string | null;
   sms_consent?: boolean | null;
+  kitchen_status?: string | null;
+  created_at?: string | null;
+  scheduled_for?: string | null;
 }
 
 /** The order behind a driver-page token (null when unknown). */
@@ -1126,6 +1156,20 @@ export async function getOrderByDriverToken(token: string): Promise<DriverOrder 
     if (error || !data) return null;
     const order = data as DriverOrder;
     if (order.delivery_provider !== "house") return null;
+    // AUDIT 2026-12-26: the printed-QR token must not be a forever
+    // PII link. Only a paid house DELIVERY order, and only until
+    // 48h after its reference time (scheduled time if set, else
+    // placement) — generous for a late/next-day run, then the page,
+    // GPS posts and Delivered tap all stop resolving. Cancelled
+    // orders resolve to nothing (no name/address/phone shown).
+    if (order.fulfillment !== "delivery") return null;
+    if (order.payment_status !== "paid" && order.payment_status !== "test_paid") return null;
+    if (order.kitchen_status === "cancelled") return null;
+    const ref = Math.max(
+      Date.parse(order.created_at ?? "") || 0,
+      Date.parse(order.scheduled_for ?? "") || 0
+    );
+    if (ref > 0 && Date.now() - ref > 48 * 60 * 60 * 1000) return null;
     return order;
   } catch {
     return null;
@@ -1168,7 +1212,7 @@ export async function markHouseDelivered(token: string): Promise<boolean> {
       .from("orders")
       .update({ kitchen_status: "completed" })
       .eq("id", order.id)
-      .not("kitchen_status", "in", "(completed,cancelled)");
+      .not("kitchen_status", "in", "(completed,cancelled,cleared)");
   } catch (err) {
     console.error("[delivery] house kitchen auto-complete failed:", err);
   }

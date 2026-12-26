@@ -40,6 +40,13 @@ returns table(applied_cents integer, balance_cents integer) language plpgsql sec
 #variable_conflict use_column
 declare card public.gift_cards; applied integer;
 begin
+  -- A reservation may only be taken on a still-unpaid order: redeeming
+  -- against an already-paid order would deduct balance for food that
+  -- was already paid for another way.
+  if exists (select 1 from public.orders o where o.id = p_order_id
+             and o.payment_status <> 'unpaid') then
+    return query select 0, 0; return;
+  end if;
   select * into card from public.gift_cards gc where gc.code = upper(trim(p_code)) for update;
   if not found or card.status <> 'active' or card.balance_cents <= 0 or p_amount <= 0
      or card.delivery_date > (now() at time zone 'America/Denver')::date then
@@ -61,6 +68,14 @@ create or replace function public.restore_gift_card_for_order(p_order_id bigint)
 returns integer language plpgsql security definer set search_path = public as $$
 declare r public.gift_card_redemptions;
 begin
+  -- Never restore a reservation on a paid order (e.g. apply failed
+  -- after the flip, then a stale-cancel path fires): the balance
+  -- was spent on food the kitchen made — restoring it would let
+  -- the same money be spent twice. Unpaid orders restore as before.
+  if exists (select 1 from public.orders o where o.id = p_order_id
+             and o.payment_status <> 'unpaid') then
+    return 0;
+  end if;
   select * into r from public.gift_card_redemptions gr where gr.order_id = p_order_id and gr.status='reserved' for update;
   if not found then return 0; end if;
   update public.gift_cards gc set balance_cents = gc.balance_cents + r.amount_cents where gc.id = r.gift_card_id;

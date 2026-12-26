@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDbMenu } from "@/lib/menuDb";
 import { getDishPhotos, listPromotions, getUnavailableIds } from "@/lib/admin";
 import { formatCents } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 
 // Deals: the active promotions managed from /admin.
 export const dynamic = "force-dynamic";
@@ -73,8 +74,8 @@ export default async function DealsPage() {
                 <img src={photos[dish.id] ?? dish.image} alt={dish.name} />
               )}
               <div className="promo-text">
-                <strong>🎁 {p.title}</strong>
-                {p.body && <span>{p.body}</span>}
+                <strong>🎁 {displayDrinkLabel(p.title)}</strong>
+                {p.body && <span>{displayDrinkLabel(p.body)}</span>}
                 {dish && (
                   <span className="promo-dish">
                     {dish.name} · {formatCents(dish.price_cents)} ·{" "}

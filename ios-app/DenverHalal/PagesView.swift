@@ -11,7 +11,7 @@ struct DealsView: View {
                 card("FREE can soda, every day",
                      "Pickup: every $50 of food gets 2 FREE can soda ($100 gets 4). Delivery: every $100 gets 3 FREE ($200 gets 6). New account: first paid order $10+ of food gets a Welcome 1 FREE Can Soda, one time only. Added free — it will show on your ticket.")
                 card("Meal Deal",
-                     "Add a Meal Deal to any platter — pita bread + Bottle Coca-Cola.")
+                     "Add a Meal Deal to most platters — pita bread + Bottle Coca-Cola. Sandwich Meal Deals come with French fries + Bottle Coca-Cola.")
                 card("Loyalty points",
                      "Signed-in customers earn loyalty points on every paid order.")
             }

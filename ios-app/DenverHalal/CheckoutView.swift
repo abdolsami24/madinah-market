@@ -25,6 +25,14 @@ struct CheckoutView: View {
     @State private var deliveryCents: Int?
     @State private var message: String?
     @State private var busy = false
+    // Double-tap guard for the whole place-order flow (busy only
+    // turns on after the session/quote refresh, leaving a window
+    // where two taps created two orders + PaymentIntents).
+    @State private var placing = false
+    // PaymentSheet completed but /api/app/confirm has not yet
+    // succeeded: the card WAS charged, so Pay must retry confirm,
+    // never create a second order/charge.
+    @State private var paymentCompleted = false
     @State private var paymentSheet: PaymentSheet?
     @State private var pendingOrderID: Int?
     @State private var pendingIntentID: String?
@@ -32,8 +40,15 @@ struct CheckoutView: View {
     @State private var confirmedOrderID: Int?
     @State private var quoteTask: Task<Void, Never>?
 
+    private var customTipCents: Int? {
+        let text = customTip.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, let value = Double(text), value.isFinite else { return nil }
+        // Clamp in Double space first: Int(huge * 100) traps on
+        // overflow (pasted "999999999999999999" / "inf").
+        return Int((min(max(value, 0), 200) * 100).rounded())
+    }
     private var tipCents: Int {
-        if let custom = Double(customTip), custom > 0 { return Int(custom * 100) }
+        if let customTipCents { return customTipCents }
         return cart.subtotalCents * tipPercent / 100
     }
     // Loyalty discount preview, mirroring the server (50 pts = $2
@@ -222,10 +237,16 @@ struct CheckoutView: View {
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
             Button {
-                Task { await placeOrder() }
+                Task {
+                    if paymentCompleted { await confirmPayment() }
+                    else { await placeOrder() }
+                }
             } label: {
-                if busy { ProgressView().tint(.white) }
-                else {
+                if busy || placing { ProgressView().tint(.white) }
+                else if paymentCompleted {
+                    Text("Finish confirming payment")
+                        .font(.headline)
+                } else {
                     Text("Pay \(centsText(estimateCents)) · Apple Pay / Card")
                         .font(.headline)
                 }
@@ -237,7 +258,7 @@ struct CheckoutView: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .padding(.horizontal)
             .padding(.bottom, 8)
-            .disabled(busy)
+            .disabled(busy || placing)
         }
     }
 
@@ -289,6 +310,9 @@ struct CheckoutView: View {
     }
 
     private func placeOrder() async {
+        guard !placing, !paymentCompleted else { return }
+        placing = true
+        defer { placing = false }
         // Refresh the Supabase session first: an expired access
         // token would make the server treat this as a guest order
         // (no points earned/redeemed) while the app shows signed-in.
@@ -309,8 +333,9 @@ struct CheckoutView: View {
         do {
             var body: [String: Any] = [
                 "items": cart.apiItems, "customer_name": name, "customer_phone": phone,
-                "fulfillment": fulfillment, "tip_percent": tipPercent,
-                "tip_custom_cents": (Double(customTip) ?? 0) > 0 ? Int((Double(customTip) ?? 0) * 100) : 0,
+                "fulfillment": fulfillment,
+                "tip_percent": customTipCents == nil ? tipPercent : 0,
+                "tip_custom_cents": customTipCents ?? 0,
                 "sms_consent": smsConsent, "use_points": usePoints, "note": note,
             ]
             if fulfillment == "delivery" {
@@ -383,6 +408,7 @@ struct CheckoutView: View {
             sheet.present(from: top) { result in
                 switch result {
                 case .completed:
+                    paymentCompleted = true
                     Task { await confirmPayment() }
                 case .canceled:
                     message = "Payment canceled — your bag is saved."
@@ -395,9 +421,12 @@ struct CheckoutView: View {
 
     private func confirmPayment() async {
         guard let orderID = pendingOrderID, let intentID = pendingIntentID else { return }
+        busy = true
+        defer { busy = false }
         do {
             _ = try await session.request("/api/app/confirm", method: "POST",
                                           body: ["order_id": orderID, "payment_intent_id": intentID])
+            paymentCompleted = false
             confirmedOrderID = orderID
             cart.clear()
             await session.refreshAccount()

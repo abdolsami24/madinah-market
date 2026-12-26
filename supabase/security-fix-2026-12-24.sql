@@ -9,10 +9,12 @@
 -- signed up on the website. Any customer could read every order
 -- (names, phones, addresses, totals) directly through the Supabase API.
 --
--- THE FIX: only profiles.role in ('staff','kitchen') may read orders
--- (that is what the kitchen realtime feed needs); direct table grants
--- for anon/authenticated are revoked except the policy-filtered
--- SELECT. Server routes use the service-role key and are unaffected.
+-- THE FIX (as amended 2026-12-26, slice B): NO direct authenticated
+-- read on orders at all. The Dec 24 policy-filtered SELECT still let
+-- any staff/kitchen JWT dump every order via PostgREST/realtime,
+-- bypassing the API fixed-email allowlist; Dec 26 removed it and
+-- re-running this file must not resurrect it. Kitchen/Admin read
+-- through service-role API routes only.
 -- ============================================================================
 
 -- Profiles table (exists already on the live project; harmless if so).
@@ -51,17 +53,19 @@ grant execute on function public.is_staff_or_kitchen() to authenticated;
 alter table public.orders enable row level security;
 
 drop policy if exists "staff can read orders" on public.orders;
-create policy "staff can read orders"
-  on public.orders
-  for select
-  to authenticated
-  using (public.is_staff_or_kitchen());
-
 revoke all on table public.orders from anon, authenticated;
-grant select on table public.orders to authenticated;
+do $$
+begin
+  if exists (select 1 from pg_publication_tables
+             where pubname = 'supabase_realtime'
+               and schemaname = 'public' and tablename = 'orders') then
+    alter publication supabase_realtime drop table public.orders;
+  end if;
+exception
+  when undefined_object then null;
+end $$;
 
--- Verify afterwards (optional): this should list the one policy above
--- with qual = is_staff_or_kitchen().
+-- Verify afterwards (optional): this should list NO policies.
 -- select policyname, roles, cmd, qual from pg_policies
 -- where schemaname = 'public' and tablename = 'orders';
 
@@ -73,10 +77,9 @@ grant select on table public.orders to authenticated;
 -- schema file at all), and Supabase's default grants give anon /
 -- authenticated table privileges that only RLS holds back. This
 -- section makes the whole public schema fail closed in one run:
--- RLS on, every policy except the staff orders read dropped, and
--- direct anon/authenticated grants revoked. Server routes use the
--- service-role key and are unaffected; the kitchen realtime feed
--- keeps its policy-filtered SELECT on orders.
+-- RLS on, every policy dropped (orders included, per 2026-12-26),
+-- and direct anon/authenticated grants revoked. Server routes use
+-- the service-role key and are unaffected.
 -- ============================================================================
 
 do $$
@@ -87,14 +90,13 @@ declare
     'profiles', 'points_ledger', 'gift_cards', 'gift_card_redemptions',
     'delivery_quotes', 'admin_audit', 'site_settings',
     'dish_availability', 'promotions', 'dish_photos',
-    'menu_categories', 'menu_items', 'pwa_installs'
+    'menu_categories', 'menu_items', 'pwa_installs', 'welcome_soda_claims'
   ];
 begin
   for pol in
     select policyname, tablename from pg_policies
     where schemaname = 'public'
       and (tablename = any (sensitive) or tablename = 'orders')
-      and not (tablename = 'orders' and policyname = 'staff can read orders')
   loop
     execute format('drop policy if exists %I on public.%I',
                    pol.policyname, pol.tablename);

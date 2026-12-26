@@ -362,10 +362,15 @@
   color: var(--ink);
   width: 100%;
   max-height: 88%;
-  overflow-y: auto;
+  /* Add button must stay on screen: only the option groups scroll. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-radius: 26px 26px 0 0;
   padding: 26px 26px 30px;
 }
+.kiosk-sheet-top, .kiosk-sheet-foot { flex: none; }
+.kiosk-sheet-groups { overflow-y: auto; min-height: 0; }
 
 .kiosk-sheet-top {
   display: flex;
@@ -674,6 +679,11 @@
 }
 
 .kiosk-place-btn {
+  /* Pay/Place stays visible while the bag list scrolls. */
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  box-shadow: 0 10px 28px rgba(8, 30, 56, 0.28);
   margin-top: 22px;
   width: 100%;
   min-height: 88px;
@@ -1480,3 +1490,15 @@
 }
 .kiosk-bag .free-soda-promo.quiet { border-style: solid; }
 .kiosk-bag .free-soda-promo-bar { height: 12px; margin-top: 12px; }
+
+/* Audit 2026-12-26 (slice C): keyboard focus + reduced motion
+   (the attract "Tap to Order" flash must not run for customers
+   who asked their device to reduce motion). */
+.kiosk-root :focus-visible { outline: 4px solid var(--saffron); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-root *, .kiosk-root *::before, .kiosk-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -99,14 +99,13 @@ declare
     'profiles', 'points_ledger', 'gift_cards', 'gift_card_redemptions',
     'delivery_quotes', 'admin_audit', 'site_settings',
     'dish_availability', 'promotions', 'dish_photos',
-    'menu_categories', 'menu_items', 'pwa_installs'
+    'menu_categories', 'menu_items', 'pwa_installs', 'welcome_soda_claims'
   ];
 begin
   for pol in
     select policyname, tablename from pg_policies
     where schemaname = 'public'
       and (tablename = any (sensitive) or tablename = 'orders')
-      and not (tablename = 'orders' and policyname = 'staff can read orders')
   loop
     execute format('drop policy if exists %I on public.%I',
                    pol.policyname, pol.tablename);
@@ -122,8 +121,9 @@ begin
 
   if to_regclass('public.orders') is not null then
     alter table public.orders enable row level security;
+    -- 2026-12-26: no authenticated SELECT either (see Dec 26 fix);
+    -- re-running this file must not resurrect direct order reads.
     revoke all on table public.orders from anon, authenticated;
-    grant select on table public.orders to authenticated;
   end if;
 end $$;
 

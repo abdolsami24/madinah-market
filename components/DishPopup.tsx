@@ -9,7 +9,7 @@
 // shown here are for display; the server re-prices everything at
 // checkout.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatCents, type MenuItem, type SelectedOption } from "@/lib/menu";
 import { displayDrinkLabel } from "@/lib/drinkLabel";
 
@@ -47,6 +47,14 @@ export default function DishPopup({
   const unitTotal =
     item.price_cents + chosen.reduce((s, o) => s + o.price_delta_cents, 0);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   function toggle(group: string, name: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -74,7 +82,7 @@ export default function DishPopup({
         aria-label={item.name}
         onClick={(e) => e.stopPropagation()}
       >
-        <button type="button" className="popup-close" onClick={onClose} aria-label="Close">
+        <button type="button" className="popup-close" onClick={onClose} aria-label="Close" autoFocus>
           ✕
         </button>
         {/* eslint-disable-next-line @next/next/no-img-element */}

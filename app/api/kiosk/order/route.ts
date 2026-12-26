@@ -101,7 +101,7 @@ import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
 import { markOrderPaid } from "@/lib/orders";
 import { applyFreeSodaPromo, hasFreeSoda, WELCOME_SODA_ID, WELCOME_SODA_NAME } from "@/lib/promo";
-import { claimWelcomeForPaidOrder } from "@/lib/welcomeSoda";
+import { markPaidWithWelcome } from "@/lib/welcomeSoda";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import {
   cancelTerminalCheckout,
@@ -422,6 +422,24 @@ export async function POST(req: Request) {
       try {
         paid = await markOrderPaid(orderId, "paid");
       } catch (err) {
+        // If the paid flip landed before the failure, the order IS
+        // paid — never restore the gift reservation (double-spend)
+        // or tell the customer to re-order at the counter. Same
+        // re-read guard as web/app checkout.
+        const { data: fresh } = await supabase
+          .from("orders")
+          .select("*")
+          .eq("id", orderId)
+          .maybeSingle();
+        if (
+          fresh?.payment_status === "paid" ||
+          fresh?.payment_status === "test_paid"
+        ) {
+          return NextResponse.json({ ok: true, order_id: orderId, total_cents: totals.total_cents,
+            gift_card_cents: gift_cents, free_soda: hasFreeSoda(lines), pay_status: "paid",
+            monthly_key: fresh.monthly_key ?? null, monthly_number: fresh.monthly_number ?? null,
+            display_number: formatMonthlyOrderNumber({ id: orderId, monthly_key: fresh.monthly_key, monthly_number: fresh.monthly_number }) });
+        }
         // Never strand the gift reservation on a failed flip.
         console.error("[kiosk] gift-paid finalize failed:", err);
         await restoreGiftForOrder(orderId);
@@ -538,14 +556,18 @@ export async function POST(req: Request) {
     });
   }
 
-  // ---- Pay-at-counter path (unchanged) ------------------------------
+  // ---- Pay-at-counter path ------------------------------------------
+  // Insert UNPAID first, then flip to test_paid atomically with the
+  // welcome-soda claim (markPaidWithWelcome, same RPC as web/app):
+  // inserting already-test_paid let the printer bridge / kitchen
+  // feed read (and print) the order in the window before the
+  // welcome line was appended. See the header comment: 'test_paid'
+  // is the only no-real-payment state the kitchen feed, printer
+  // bridge and Fresh KDS all accept; the note carries the truth.
   const baseRow = {
     ...coreFields,
-    // See the header comment: 'test_paid' is the only no-real-payment
-    // state the kitchen feed, the printer bridge and Fresh KDS all
-    // accept; the note carries the human-readable truth.
-    payment_status: "test_paid",
-    kitchen_status: "accepted",
+    payment_status: "unpaid",
+    kitchen_status: "new",
   };
   const { order, error } = await insertOrder(baseRow, {
     ...stageExtras,
@@ -557,23 +579,73 @@ export async function POST(req: Request) {
   }
   const orderId = order.id as number;
 
-  // Welcome soda (checked-in first order $10+ food): this path
-  // inserts already-paid (test_paid) and never passes through
-  // markOrderPaid, so claim atomically here — before Fresh KDS,
-  // and the kitchen/printer feeds read the saved row with the
-  // line already appended. Guests (no check-in) never qualify.
-  if (kioskUser && (await claimWelcomeForPaidOrder(orderId))) {
-    lines = [
-      ...lines,
-      {
-        id: WELCOME_SODA_ID,
-        name: WELCOME_SODA_NAME,
-        qty: 1,
-        unit_price_cents: 0,
-        line_total_cents: 0,
-      },
-    ];
-    (order as { items_json?: unknown }).items_json = lines;
+  const rpcFlip = await markPaidWithWelcome<{
+    items_json?: typeof lines;
+  }>(orderId, "test_paid");
+  if (rpcFlip?.flipped) {
+    if (rpcFlip.welcome) {
+      lines = [
+        ...lines,
+        {
+          id: WELCOME_SODA_ID,
+          name: WELCOME_SODA_NAME,
+          qty: 1,
+          unit_price_cents: 0,
+          line_total_cents: 0,
+        },
+      ];
+      (order as { items_json?: unknown }).items_json = lines;
+    }
+    await supabase
+      .from("orders")
+      .update({ kitchen_status: "accepted" })
+      .eq("id", orderId)
+      .eq("kitchen_status", "new");
+    (order as { kitchen_status?: string }).kitchen_status = "accepted";
+    (order as { payment_status?: string }).payment_status = "test_paid";
+  } else {
+    // RPC unavailable (welcome SQL not run yet) or a lost race:
+    // re-read before falling back — if the flip actually landed,
+    // the order is placed and must not be duplicated at the
+    // counter. Otherwise plain flip (no welcome line, exactly as
+    // the pre-SQL claim path behaved).
+    const { data: fresh } = await supabase
+      .from("orders")
+      .select("payment_status, items_json")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (
+      fresh?.payment_status === "paid" ||
+      fresh?.payment_status === "test_paid"
+    ) {
+      if (Array.isArray(fresh.items_json)) {
+        lines = fresh.items_json as typeof lines;
+        (order as { items_json?: unknown }).items_json = lines;
+      }
+      await supabase
+        .from("orders")
+        .update({ kitchen_status: "accepted" })
+        .eq("id", orderId)
+        .eq("kitchen_status", "new");
+      (order as { kitchen_status?: string }).kitchen_status = "accepted";
+      (order as { payment_status?: string }).payment_status =
+        fresh.payment_status;
+    } else {
+      const { data: flipped, error: flipErr } = await supabase
+        .from("orders")
+        .update({ payment_status: "test_paid", kitchen_status: "accepted" })
+        .eq("id", orderId)
+        .eq("payment_status", "unpaid")
+        .select("id")
+        .maybeSingle();
+      if (flipErr || !flipped) {
+        console.error("[kiosk] pay-at-counter flip failed:", flipErr);
+        await clearSquareOrder(orderId);
+        return bad("Could not place the order. Please ask at the counter.", 500);
+      }
+      (order as { kitchen_status?: string }).kitchen_status = "accepted";
+      (order as { payment_status?: string }).payment_status = "test_paid";
+    }
   }
 
   // Fresh KDS screens (best-effort; complete no-op until configured,

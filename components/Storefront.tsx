@@ -173,6 +173,10 @@ export default function Storefront({
   const [tipCustom, setTipCustom] = useState("");
   const [error, setError] = useState("");
   const [placing, setPlacing] = useState(false);
+  // Synchronous double-tap guard: `placing` state may not have
+  // re-rendered between two fast taps, and a second POST creates a
+  // second order (gift-full orders would both mark paid).
+  const placingRef = useRef(false);
   const [successOrder, setSuccessOrder] = useState<number | null>(null);
   // Monthly display number (#01 restarting each month) for the
   // success banner — resolved after payment via /api/track-order;
@@ -1113,6 +1117,8 @@ export default function Storefront({
       if (problem) return setError(problem);
       scheduledFor = iso;
     }
+    if (placingRef.current) return;
+    placingRef.current = true;
     setPlacing(true);
     try {
       // Attach the account session (if any) so the order is saved to the
@@ -1222,6 +1228,7 @@ export default function Storefront({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
+      placingRef.current = false;
       setPlacing(false);
     }
   }
@@ -1651,8 +1658,8 @@ export default function Storefront({
               <img src={dishPhotos[dish.id] ?? dish.image} alt={dish.name} />
             )}
             <div className="promo-text">
-              <strong>🎁 {p.title}</strong>
-              {p.body && <span>{p.body}</span>}
+              <strong>🎁 {displayDrinkLabel(p.title)}</strong>
+              {p.body && <span>{displayDrinkLabel(p.body)}</span>}
               {dish && (
                 <span className="promo-dish">
                   {dish.name} · {formatCents(dish.price_cents)}

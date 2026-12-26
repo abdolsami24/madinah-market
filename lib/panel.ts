@@ -667,10 +667,14 @@ export type StaffRole = "customer" | "kitchen" | "staff";
  */
 export async function setStaffRole(id: string, role: StaffRole): Promise<void> {
   const supabase = getServiceClient();
+  // AUDIT 2026-12-26: upsert, not update — an auth user with no
+  // profile row yet (never opened /account) matched zero rows, so
+  // the panel reported success + audit-logged a role that was never
+  // set. Upsert with only id+role preserves display_name/phone on
+  // conflict (columns not named are untouched).
   const { error } = await supabase
     .from("profiles")
-    .update({ role })
-    .eq("id", id);
+    .upsert({ id, role }, { onConflict: "id" });
   if (error) {
     if (error.code === "23514" && role === "kitchen") {
       throw new Error(

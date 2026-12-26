@@ -17,7 +17,7 @@
       "id": "combo-platter",
       "name": "Combo Platter",
       "description": "Chicken and gyros over rice with salad and sauce.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#5",
       "option_groups": [
@@ -129,7 +129,7 @@
       "id": "chicken-shawarma-rice",
       "name": "Chicken Shawarma over Rice",
       "description": "Marinated chicken shawarma served over rice.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#6",
       "option_groups": [
@@ -241,7 +241,7 @@
       "id": "lamb-gyro-rice",
       "name": "Lamb Gyro over Rice",
       "description": "Seasoned lamb gyro slices over rice.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#7",
       "option_groups": [
@@ -353,7 +353,7 @@
       "id": "chicken-biryani",
       "name": "Chicken Biryani",
       "description": "Fragrant spiced rice with chicken.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#8",
       "option_groups": [
@@ -465,7 +465,7 @@
       "id": "kobideh-kabob",
       "name": "Kobideh Kabob",
       "description": "Two skewers of seasoned ground beef kabob over rice.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#9",
       "option_groups": [
@@ -632,7 +632,7 @@
       "id": "chicken-tikka-kabob",
       "name": "Chicken Tikka Kabob",
       "description": "Grilled marinated chicken tikka over rice.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#11",
       "option_groups": [
@@ -755,7 +755,7 @@
       "id": "lamb-shank",
       "name": "Lamb Shank over Rice",
       "description": "Slow-cooked tender lamb shank over rice.",
-      "price_cents": 1375,
+      "price_cents": 1399,
       "category": "Platters",
       "number": "#12",
       "option_groups": [
@@ -867,7 +867,7 @@
       "id": "sultani-kabob",
       "name": "Sultani Kabob",
       "description": "One skewer kobideh and one skewer chicken kabob over rice.",
-      "price_cents": 1375,
+      "price_cents": 1399,
       "category": "Platters",
       "number": "#13",
       "option_groups": [
@@ -990,7 +990,7 @@
       "id": "falafel-platter",
       "name": "Falafel Platter",
       "description": "Falafel over rice with salad and tahini.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#14",
       "option_groups": [
@@ -1102,7 +1102,7 @@
       "id": "fry-fish-rice",
       "name": "Fry Fish over Rice",
       "description": "Crispy fried fish served over rice.",
-      "price_cents": 1175,
+      "price_cents": 1199,
       "category": "Platters",
       "number": "#15",
       "option_groups": [

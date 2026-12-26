@@ -3350,3 +3350,22 @@ a.footer-line:hover { color: var(--terra); }
   background: none; border: none; padding: 0; cursor: pointer;
   color: var(--terra); font: inherit; font-weight: 700; text-decoration: underline;
 }
+
+/* Audit 2026-12-26 (slice C): visible keyboard focus everywhere,
+   reduced-motion respect, and the desktop bag Checkout button must
+   never be clipped on short viewports (welcome + free-soda banners,
+   upsell and totals are all pinned blocks in that panel). */
+:focus-visible { outline: 3px solid var(--terra-deep); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (min-width: 1200px) and (max-height: 780px) {
+  .bag-panel { overflow-y: auto; }
+  .bag-panel-lines { flex: none; overflow: visible; }
+  .bag-panel-checkout { position: sticky; bottom: 0; z-index: 2; }
+}

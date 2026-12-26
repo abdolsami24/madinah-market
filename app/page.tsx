@@ -9,6 +9,7 @@ import {
   HERO_VIDEO_ID,
 } from "@/lib/admin";
 import { formatCents, type MenuItem } from "@/lib/menu";
+import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { stripeTestMode } from "@/lib/stripe";
 import {
   pickupWindows,
@@ -78,7 +79,7 @@ export default async function HomePage() {
         </div>
         <div className="card-body">
           <h3>{m.name}</h3>
-          <p>{m.description}</p>
+          <p>{displayDrinkLabel(m.description)}</p>
           <div className="price-row">
             <span className="price">{formatCents(m.price_cents)}</span>
             <span className="add-btn">Order →</span>
@@ -216,8 +217,8 @@ export default async function HomePage() {
                     <img src={photos[dish.id] ?? dish.image} alt={dish.name} />
                   )}
                   <div className="promo-text">
-                    <strong>🎁 {p.title}</strong>
-                    {p.body && <span>{p.body}</span>}
+                    <strong>🎁 {displayDrinkLabel(p.title)}</strong>
+                    {p.body && <span>{displayDrinkLabel(p.body)}</span>}
                     {dish && (
                       <span className="promo-dish">
                         {dish.name} · {formatCents(dish.price_cents)}
@@ -238,7 +239,7 @@ export default async function HomePage() {
             <Link href="/menu" className="how-card">
               <span className="how-icon">🏃</span>
               <strong>Pickup</strong>
-              <span className="how-desc">Order ahead — ready when you arrive. Pay online or at the counter.</span>
+              <span className="how-desc">Order ahead — ready when you arrive. Pay online.</span>
               <span className="how-link">Order pickup →</span>
             </Link>
             <Link href="/menu" className="how-card">

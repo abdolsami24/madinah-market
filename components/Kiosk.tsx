@@ -120,6 +120,10 @@ export default function Kiosk({
   const [tipPadOpen, setTipPadOpen] = useState(false);
   const [name, setName] = useState("");
   const [placing, setPlacing] = useState(false);
+  // Synchronous double-tap guard (state may not re-render between
+  // two fast taps; a second POST would create a second order and,
+  // on the card path, a second Terminal checkout).
+  const placingRef = useRef(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<{
     id: number;
@@ -513,7 +517,8 @@ export default function Kiosk({
   };
 
   const placeOrder = async () => {
-    if (cart.length === 0 || placing) return;
+    if (cart.length === 0 || placing || placingRef.current) return;
+    placingRef.current = true;
     setPlacing(true);
     setPlaceError(null);
     try {
@@ -605,6 +610,7 @@ export default function Kiosk({
           : "Something went wrong — please ask at the counter."
       );
     } finally {
+      placingRef.current = false;
       setPlacing(false);
     }
   };
@@ -710,7 +716,7 @@ export default function Kiosk({
           <header className="kiosk-head">
             <div className="kiosk-head-brand">
               <span className="kiosk-head-name">MADINAH MARKET</span>
-              <span className="kiosk-head-sub">Pickup · Pay at the counter</span>
+              <span className="kiosk-head-sub">{squareConfigured ? "Pickup · Pay by card" : "Pickup · Pay at the counter"}</span>
             </div>
             {checkIn && (
               <div className="kiosk-user-chip">
@@ -1276,6 +1282,14 @@ function OptionSheet({
 
   const unitTotal =
     item.price_cents + chosen.reduce((s, o) => s + o.price_delta_cents, 0);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   function toggle(group: string, name: string) {
     setSelected((prev) => {

@@ -58,7 +58,7 @@ export const MENU: MenuItem[] = [
   item("chicken-nuggets-fries", "Chicken Nuggets with French Fries", "7 pieces of chicken nuggets with french fries.", 899, "Platters", "#10"),
   item("chicken-tikka-kabob", "Chicken Tikka Kabob", "Grilled marinated chicken tikka over rice.", 1199, "Platters", "#11"),
   item("lamb-shank", "Lamb Shank over Rice", "Slow-cooked tender lamb shank over rice.", 1399, "Platters", "#12"),
-  item("sultani-kabob", "Sultani Kabob", "One skewer of kobideh and one skewer of chicken kabob over rice.", 1399, "Platters", "#13"),
+  item("sultani-kabob", "Sultani Kabob", "Two beef kabob skewers and one chicken kabob skewer over rice, with salad and French fries.", 1399, "Platters", "#13"),
   item("falafel-platter", "Falafel Platter", "Falafel over rice with salad and tahini.", 1199, "Platters", "#14"),
   item("fry-fish-rice", "Fry Fish over Rice", "Crispy fried fish served over rice.", 1199, "Platters", "#15"),
   item("chicken-wings-fries", "Chicken Wings with Fries", "Chicken wings served with french fries.", 899, "Platters", "#16"),

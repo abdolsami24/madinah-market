@@ -76,7 +76,7 @@ struct HomeView: View {
                 .font(.headline).foregroundStyle(Theme.terracotta)
             Text("Free delivery on orders $79.99 or more")
                 .font(.title3).bold().foregroundStyle(Theme.ink)
-            Text("Add a Meal Deal to any platter — pita bread + Bottle Coca-Cola.")
+            Text("Add a Meal Deal to most platters — pita bread + Bottle Coca-Cola. Sandwich Meal Deals come with French fries + Bottle Coca-Cola.")
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(14)

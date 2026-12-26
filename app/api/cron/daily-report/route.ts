@@ -199,7 +199,7 @@ export async function GET(req: Request) {
   )}`;
   const emailed = await sendOwnerEmail(subject, lines.join("\n"));
   if (!emailed) {
-    // The report text is in the server log (sendOwnerEmail fallback);
+    // sendOwnerEmail logs only the subject now (no PII in logs);
     // answer 502 so the failed cron run is visible, not ok:true.
     return NextResponse.json(
       { ok: false, error: "report email failed", date: label },

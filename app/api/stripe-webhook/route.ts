@@ -41,11 +41,26 @@ export async function POST(req: Request) {
     const session = event.data.object as Stripe.Checkout.Session;
     try {
       if (session.metadata?.gift_card_id) {
-        if (session.payment_status === "paid" && session.livemode)
-          await activateGiftCard(
+        if (session.payment_status === "paid" && session.livemode) {
+          const card = await activateGiftCard(
             session.metadata.gift_card_id,
             session.currency === "usd" ? session.amount_total : null
           );
+          if (!card || card.status !== "active") {
+            // Money collected but the card did not activate (amount
+            // mismatch / deactivated): 500 so Stripe retries and
+            // the failing webhook is visible, instead of
+            // acknowledging a paid-but-unusable gift card.
+            console.error(
+              "[stripe-webhook] gift card paid but not active:",
+              session.metadata.gift_card_id
+            );
+            return NextResponse.json(
+              { error: "Gift card activation failed" },
+              { status: 500 }
+            );
+          }
+        }
         return NextResponse.json({ received: true });
       }
       // Async/delayed methods: completed != paid. The money lands

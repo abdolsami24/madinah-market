@@ -69,7 +69,7 @@ export function completeMealItems(
       : [...DRINK_IDS, ...SIDE_IDS];
 
   return ids
-    .filter((id) => !inBag.has(id) && !unavailable.has(id) && !(id === "pita-bread" && hasPita))
+    .filter((id) => !inBag.has(id) && !unavailable.has(id) && !(id === "pita-bread" && hasPita) && !(id === "veggie-samosa-3" && hasSamosa))
     .map((id) => byId.get(id))
     .filter((m): m is MenuItem => !!m);
 }

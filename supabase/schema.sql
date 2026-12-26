@@ -82,25 +82,22 @@ grant execute on function public.is_staff_or_kitchen() to authenticated;
 
 alter table public.orders enable row level security;
 
+-- AUDIT 2026-12-26 (slice B): NO direct authenticated read on orders.
+-- The old "staff can read orders" policy + SELECT grant let any
+-- staff/kitchen JWT dump every order (names/phones/addresses) via
+-- PostgREST/realtime, bypassing the API's fixed-email allowlist and
+-- column stripping. Kitchen/Admin read through service-role API
+-- routes only (/api/kitchen/orders polls). Re-running this file must
+-- never resurrect the policy, the grant, or the realtime entry.
 drop policy if exists "staff can read orders" on public.orders;
-create policy "staff can read orders"
-  on public.orders
-  for select
-  to authenticated
-  using (public.is_staff_or_kitchen());
-
--- Table privileges: RLS is not the only gate. Remove Supabase's
--- default direct grants; authenticated keeps SELECT only (still
--- filtered by the policy above), anon gets nothing.
 revoke all on table public.orders from anon, authenticated;
-grant select on table public.orders to authenticated;
-
--- Realtime: let the kitchen screen subscribe to order changes.
--- (Safe to re-run; ignore the notice if the table is already in the publication.)
 do $$
 begin
-  alter publication supabase_realtime add table public.orders;
+  if exists (select 1 from pg_publication_tables
+             where pubname = 'supabase_realtime'
+               and schemaname = 'public' and tablename = 'orders') then
+    alter publication supabase_realtime drop table public.orders;
+  end if;
 exception
-  when duplicate_object then null;
   when undefined_object then null;
 end $$;

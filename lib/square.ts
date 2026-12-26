@@ -498,7 +498,19 @@ export async function finalizeSquareOrder(
   try {
     const order = await getOrder(orderId);
     if (!order) return false;
-    if (order.payment_status !== "unpaid") return true; // already final
+    if (order.payment_status !== "unpaid") {
+      // Already final — but a prior finalize may have died after
+      // the paid flip and before its side-effects. Re-run
+      // markOrderPaid's idempotent repair path (gift apply,
+      // monthly number, loyalty earn, Fresh KDS) instead of
+      // acknowledging the webhook/poll and stranding them, exactly
+      // as a Stripe webhook retry does.
+      await markOrderPaid(
+        orderId,
+        order.payment_status === "test_paid" ? "test_paid" : "paid"
+      );
+      return true;
+    }
     // Amount check (same rule as Stripe): a COMPLETED checkout for
     // a different amount than this order's due (total minus gift
     // tender) must never mark it paid.
