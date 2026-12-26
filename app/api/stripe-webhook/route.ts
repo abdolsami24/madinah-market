@@ -93,6 +93,7 @@ export async function POST(req: Request) {
             "[stripe-webhook] session amount mismatch — NOT marking paid:",
             { orderId, amount_total: session.amount_total, due }
           );
+          return NextResponse.json({ error: "Amount mismatch" }, { status: 500 });
         } else {
           await markOrderPaid(orderId, "paid");
         }
@@ -174,6 +175,7 @@ export async function POST(req: Request) {
             "[stripe-webhook] intent amount mismatch — NOT marking paid:",
             { orderId, amount_received: intent.amount_received, due }
           );
+          return NextResponse.json({ error: "Amount mismatch" }, { status: 500 });
         } else {
           await markOrderPaid(orderId, "paid");
         }

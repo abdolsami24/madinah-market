@@ -503,7 +503,7 @@ export async function finalizeSquareOrder(
     // a different amount than this order's due (total minus gift
     // tender) must never mark it paid.
     if (
-      typeof amountCents === "number" &&
+      typeof amountCents !== "number" ||
       amountCents !==
         order.total_cents - Number(order.gift_card_cents ?? 0)
     ) {

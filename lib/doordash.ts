@@ -79,6 +79,7 @@ async function ddFetch(
       Accept: "application/json",
     },
     ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+    signal: AbortSignal.timeout(10_000),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {

@@ -721,6 +721,7 @@ function shortenOption(name: string): string {
     .trim()
     .replace(/^meal deal\s*-\s*/i, "Meal Deal ")
     .replace(/\s*\+\s*/g, "+");
+  if (s.length > max) s = s.replace(/Bottle Coke/g, "Btl Coke").replace(/Bottle Diet/g, "Btl Diet").replace(/Bottle /g, "Btl ");
   if (s.length > max) s = s.replace(/^meal deal\s+/i, "");
   if (s.length > max) s = s.slice(0, max).trimEnd();
   return s;

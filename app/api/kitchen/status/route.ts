@@ -79,6 +79,16 @@ export async function POST(req: Request) {
   // it would vanish from the board before its pickup day and never
   // auto-complete or text.
   if (
+    status === "completed" &&
+    prev.scheduled_for &&
+    new Date(prev.scheduled_for).getTime() > Date.now() + 30 * 60 * 1000
+  ) {
+    return NextResponse.json(
+      { error: "This order is scheduled for later — it cannot be completed yet." },
+      { status: 409 }
+    );
+  }
+  if (
     status === "cleared" &&
     prev.scheduled_for &&
     new Date(prev.scheduled_for).getTime() > Date.now()

@@ -150,7 +150,7 @@ struct MenuItemRow: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
-                Text("from \(item.priceText)")
+                Text(item.soldOut == true ? "Sold out" : "from \(item.priceText)")
                     .font(.headline)
                     .foregroundStyle(Theme.terracotta)
             }

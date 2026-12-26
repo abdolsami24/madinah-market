@@ -5,7 +5,7 @@
 
 import { NextResponse } from "next/server";
 import { getServiceClient, supabaseConfigured } from "@/lib/supabase/server";
-import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
+import { denverMonthKey, formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
 export const dynamic = "force-dynamic";
 
@@ -109,7 +109,21 @@ export async function POST(req: Request) {
     monthly_number?: number | null;
   }) | null;
 
-  if (!full || last10(String(full.customer_phone ?? "")) !== last10(phone)) {
+  let resolved = full;
+  if (!resolved || last10(String(resolved.customer_phone ?? "")) !== last10(phone)) {
+    // Customers see monthly #01, not internal id: try current/previous
+    // Denver month monthly_number + phone.
+    const now = new Date();
+    const prev = new Date(now.getTime() - 32 * 24 * 3600 * 1000);
+    for (const key of [denverMonthKey(now), denverMonthKey(prev)]) {
+      const { data } = await supabase.from("orders").select(monthlyCols)
+        .eq("monthly_key", key).eq("monthly_number", orderId).maybeSingle();
+      if (data && last10(String((data as {customer_phone?:string}).customer_phone ?? "")) === last10(phone)) {
+        resolved = data as typeof full; break;
+      }
+    }
+  }
+  if (!resolved || last10(String(resolved.customer_phone ?? "")) !== last10(phone)) {
     // Same answer for "no such order" and "wrong phone" — never leak which.
     return NextResponse.json({ found: false });
   }
@@ -117,51 +131,51 @@ export async function POST(req: Request) {
   return NextResponse.json({
     found: true,
     order: {
-      id: full.id,
+      id: resolved.id,
       // Monthly display number; id above stays the internal key.
-      monthly_key: full.monthly_key ?? null,
-      monthly_number: full.monthly_number ?? null,
+      monthly_key: resolved.monthly_key ?? null,
+      monthly_number: resolved.monthly_number ?? null,
       display_number: formatMonthlyOrderNumber({
-        id: full.id,
-        monthly_key: full.monthly_key ?? null,
-        monthly_number: full.monthly_number ?? null,
+        id: resolved.id,
+        monthly_key: resolved.monthly_key ?? null,
+        monthly_number: resolved.monthly_number ?? null,
       }),
-      items: full.items_json,
-      subtotal_cents: full.subtotal_cents,
-      service_fee_cents: full.service_fee_cents ?? 0,
-      tax_cents: full.tax_cents,
-      delivery_fee_cents: full.delivery_fee_cents,
-      delivery_markup_cents: full.delivery_markup_cents ?? 0,
-      free_delivery: full.free_delivery ?? false,
-      tip_cents: full.tip_cents,
-      total_cents: full.total_cents,
-      fulfillment: full.fulfillment,
-      delivery_address: full.fulfillment === "delivery" ? full.delivery_address : null,
+      items: resolved.items_json,
+      subtotal_cents: resolved.subtotal_cents,
+      service_fee_cents: resolved.service_fee_cents ?? 0,
+      tax_cents: resolved.tax_cents,
+      delivery_fee_cents: resolved.delivery_fee_cents,
+      delivery_markup_cents: resolved.delivery_markup_cents ?? 0,
+      free_delivery: resolved.free_delivery ?? false,
+      tip_cents: resolved.tip_cents,
+      total_cents: resolved.total_cents,
+      fulfillment: resolved.fulfillment,
+      delivery_address: resolved.fulfillment === "delivery" ? resolved.delivery_address : null,
       // Curbside: the car text + whether the customer has tapped
       // "I'm here" yet (drives the button on the tracking page).
-      car_description: full.fulfillment === "curbside" ? (full.car_description ?? null) : null,
-      customer_here_at: full.customer_here_at ?? null,
+      car_description: resolved.fulfillment === "curbside" ? (resolved.car_description ?? null) : null,
+      customer_here_at: resolved.customer_here_at ?? null,
       // Scheduled pickup ("for later", incl. one day ahead): the track
       // page shows the day + time so a tomorrow order never reads as
       // an order for today.
-      scheduled_for: full.scheduled_for ?? null,
-      payment_status: full.payment_status,
-      kitchen_status: full.kitchen_status,
-      shipday_status: full.shipday_status,
+      scheduled_for: resolved.scheduled_for ?? null,
+      payment_status: resolved.payment_status,
+      kitchen_status: resolved.kitchen_status,
+      shipday_status: resolved.shipday_status,
       // Stage 3: DoorDash delivery state for the tracking timeline.
-      delivery_provider: full.delivery_provider ?? null,
-      delivery_status: full.delivery_status ?? null,
+      delivery_provider: resolved.delivery_provider ?? null,
+      delivery_status: resolved.delivery_status ?? null,
       // Live tracking: DoorDash's live-map URL + the house driver's
       // latest GPS fix (delivery orders only).
       delivery_tracking_url:
-        full.fulfillment === "delivery" ? (full.delivery_tracking_url ?? null) : null,
+        resolved.fulfillment === "delivery" ? (resolved.delivery_tracking_url ?? null) : null,
       driver_lat:
-        full.fulfillment === "delivery" ? (full.driver_lat ?? null) : null,
+        resolved.fulfillment === "delivery" ? (resolved.driver_lat ?? null) : null,
       driver_lng:
-        full.fulfillment === "delivery" ? (full.driver_lng ?? null) : null,
+        resolved.fulfillment === "delivery" ? (resolved.driver_lng ?? null) : null,
       driver_loc_at:
-        full.fulfillment === "delivery" ? (full.driver_loc_at ?? null) : null,
-      created_at: full.created_at,
+        resolved.fulfillment === "delivery" ? (resolved.driver_loc_at ?? null) : null,
+      created_at: resolved.created_at,
     },
   });
 }

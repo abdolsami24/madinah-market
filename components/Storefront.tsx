@@ -279,9 +279,8 @@ export default function Storefront({
     if (params.get("source") === "qr") setQrSource(true);
     const orderParam = Number(params.get("order"));
     if (orderParam && params.get("paid") === "1") {
-      setSuccessOrder(orderParam);
-      setCart([]);
-      clearCart();
+      // Verify payment server-side before banner/cart-clear: URL
+      // params alone must never fake a paid order (Dec 26 audit).
       // Returning from Stripe: recover the just-placed order's details
       // (saved by placeOrder before the redirect) for the curbside
       // "I'm here" button on the confirmation banner.
@@ -298,6 +297,13 @@ export default function Storefront({
             guest?: boolean;
           };
           if (saved.id === orderParam && saved.fulfillment && saved.phone) {
+            fetch("/api/track-order", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ order_id: orderParam, phone: saved.phone }) })
+              .then((r) => r.json()).then((x) => {
+                if (x?.found && (x.order?.payment_status === "paid" || x.order?.payment_status === "test_paid")) {
+                  setSuccessOrder(orderParam); setCart([]); clearCart();
+                }
+              }).catch(() => {});
             setLastOrder({
               id: orderParam,
               fulfillment: saved.fulfillment,

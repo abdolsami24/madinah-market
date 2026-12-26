@@ -109,9 +109,10 @@ struct DishView: View {
                                       instructions: instructions.trimmingCharacters(in: .whitespaces)))
                     dismiss()
                 } label: {
-                    Text("Add to bag · \(centsText(unitCents * qty))")
+                    Text(item.soldOut == true ? "Sold out" : "Add to bag · \(centsText(unitCents * qty))")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
+                .disabled(item.soldOut == true)
                 .buttonStyle(.borderedProminent)
                 .padding()
                 .background(.bar)

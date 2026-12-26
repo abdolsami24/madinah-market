@@ -75,6 +75,7 @@ export async function dispatchToShipday(
         orderSource: "Madinah Market website",
         paymentMethod: "credit_card",
       }),
+      signal: AbortSignal.timeout(10_000),
     });
     const data = (await res.json().catch(() => ({}))) as {
       success?: boolean;

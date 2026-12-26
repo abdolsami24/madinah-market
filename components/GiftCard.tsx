@@ -25,8 +25,8 @@ export default function GiftCard() {
         body: JSON.stringify({ session_id: q.get("session_id") }) })
         .then((r) => r.json()).then((x) => setDone(x.paid
           ? `✅ Paid! Gift card for ${x.to_name ?? "your friend"} will be emailed${x.delivery_date ? ` on ${x.delivery_date}` : ""}. Receipt sent to your email.`
-          : "Payment received — gift card email is on its way."))
-        .catch(() => setDone("✅ Paid! Gift card email is on its way."));
+          : "Payment not confirmed yet — please check your email, or call us at 720-763-0786."))
+        .catch(() => setDone("Payment not confirmed yet — please check your email, or call us at 720-763-0786."));
     }
     if (q.get("cancelled")) setError("Payment cancelled — no charge, no gift card sent.");
   }, []);

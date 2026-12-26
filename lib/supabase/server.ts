@@ -62,12 +62,19 @@ export async function verifyCustomerUser(req: Request): Promise<User | null> {
 }
 
 /** Shared role gate behind verifyKitchenUser / verifyAdminUser. */
+const ADMIN_EMAILS = new Set(["abdolsami24@gmail.com"]);
+const KITCHEN_EMAILS = new Set(["abdolsami24@gmail.com", "market3126@gmail.com"]);
 async function verifyRoleUser(
   req: Request,
   roles: string[]
 ): Promise<User | null> {
   const user = await verifyAnyUser(req);
   if (!user) return null;
+  // Fixed-role allowlist enforced at auth time (Dec 26 audit): a legacy
+  // staff/kitchen profile row alone must never grant Admin/kitchen.
+  const email = (user.email ?? "").toLowerCase();
+  const allowed = roles.includes("staff") && roles.length === 1 ? ADMIN_EMAILS : KITCHEN_EMAILS;
+  if (!allowed.has(email)) return null;
   try {
     const supabase = getServiceClient();
     const { data, error } = await supabase

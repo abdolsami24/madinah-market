@@ -367,7 +367,10 @@ export async function POST(req: Request) {
   // pay-at-counter test_paid path below (kitchen + printer +
   // points with no payment). That path remains only for a deploy
   // with no Square env at all (pre-Square / development).
-  if (squareEnvConfigured() && !(square.configured && square.deviceId)) {
+  if (
+    (squareEnvConfigured() || process.env.NODE_ENV === "production") &&
+    !(square.configured && square.deviceId)
+  ) {
     return bad(
       "Card payment isn't working right now — please order at the counter.",
       503

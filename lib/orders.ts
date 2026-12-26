@@ -216,6 +216,13 @@ export async function markOrderPaid(
       ) {
         await dispatchPaidDelivery(order);
       }
+      // Fresh KDS repair: sendOrderToFreshKds skips sent/off and
+      // treats 409 as already-on-screens, so retry is idempotent.
+      if (order.freshkds_status !== "sent" && order.freshkds_status !== "off") {
+        try { await sendOrderToFreshKds(order); } catch (err) {
+          console.error("[orders] Fresh KDS repair failed:", err);
+        }
+      }
     }
     return { order, alreadyPaid: true };
   }
@@ -252,6 +259,18 @@ export async function markOrderPaid(
     if (ks) updated.kitchen_status = "accepted";
   } catch (err) {
     console.error("[orders] auto-accept failed:", err);
+  }
+
+  if (updated.kitchen_status === "cancelled" || updated.kitchen_status === "cleared") {
+    // Paid after staff cancelled/cleared the unpaid checkout: money
+    // was taken but kitchen will not make it. Do NOT earn points,
+    // dispatch delivery, print to Fresh KDS or text confirmation;
+    // owner must refund/reconcile manually. Gift tender is applied
+    // so the reservation does not linger/resurrect.
+    console.error("[orders] PAID AFTER CANCEL — refund/reconcile order", orderId);
+    await applyGiftForOrder(orderId, status === "paid");
+    try { await notifyOwner(updated); } catch {}
+    return { order: updated, alreadyPaid: false };
   }
 
   // Gift redemption applied + sender/receiver used-emails (real paid only,

@@ -18,11 +18,13 @@ struct MenuItem: Decodable, Identifiable {
     let number: String?
     let image: String?
     let optionGroups: [OptionGroup]?
+    let soldOut: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, category, number, image
         case priceCents = "price_cents"
         case optionGroups = "option_groups"
+        case soldOut = "sold_out"
     }
 
     var priceText: String {

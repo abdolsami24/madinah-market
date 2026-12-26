@@ -46,12 +46,14 @@ export async function sweepAutoReady(): Promise<void> {
       .or(`scheduled_for.is.null,scheduled_for.lt.${cutoff}`)
       .lt("created_at", cutoff)
       .order("created_at", { ascending: true })
-      .limit(20);
+      .limit(5);
     if (error) {
       console.error("[auto-ready] query failed:", error);
       return;
     }
     for (const order of data ?? []) {
+      const ref = new Date(order.scheduled_for ?? order.created_at).getTime();
+      if (!Number.isFinite(ref) || now - ref > 4 * 60 * 60 * 1000) continue;
       // Conditional flip: only the first completer wins, so a chef's
       // manual tap in the same moment can never double-text.
       const { data: done } = await supabase

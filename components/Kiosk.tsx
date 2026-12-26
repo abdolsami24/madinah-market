@@ -217,6 +217,8 @@ export default function Kiosk({
 
   /** Signs the customer out: discard the token, clear check-in state. */
   const signOutCustomer = () => {
+    setGiftCode("");
+    setName("");
     setCheckinToken(null);
     setCheckIn(null);
     setRecentOrders([]);
@@ -272,13 +274,19 @@ export default function Kiosk({
   // Idle reset while ordering (never while the confirmation shows —
   // that screen has its own shorter countdown below).
   useEffect(() => {
+    if (screen === "attract" && (checkIn || checkInOpen || pinScreen)) {
+      const t = setInterval(() => {
+        if (Date.now() - lastActivityRef.current > IDLE_MS) resetAll();
+      }, 1000);
+      return () => clearInterval(t);
+    }
     if (screen !== "order") return;
     const t = setInterval(() => {
       if (Date.now() - lastActivityRef.current > IDLE_MS) resetAll();
     }, 1000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen]);
+  }, [screen, checkIn, checkInOpen, pinScreen]);
 
   // Confirmation auto-reset.
   useEffect(() => {
