@@ -9,7 +9,7 @@ import {
   optionsSignature,
   type SelectedOption,
 } from "./menuOptions";
-import { FREE_SODA_IDS } from "./promo";
+import { isFreeSodaId } from "./promo";
 
 export interface OrderLine {
   id: string;
@@ -107,7 +107,7 @@ export function buildLines(
     // The free-soda promo line is server-added only (lib/promo.ts);
     // a client sending it (old reorder, tampering) is silently dropped
     // — checkout re-adds it exactly once if the order qualifies.
-    if (FREE_SODA_IDS.includes(id)) continue;
+    if (isFreeSodaId(id)) continue;
     const qty = Math.floor(Number(raw?.qty));
     const menuItem = menuById[id];
     if (!menuItem) throw new Error(`Unknown item: ${id}`);

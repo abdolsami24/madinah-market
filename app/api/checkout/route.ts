@@ -154,8 +154,9 @@ export async function POST(req: Request) {
   if (soldOut) {
     return bad(`${soldOut.name} just sold out — please remove it from your cart.`);
   }
-  // Free-soda promo (Sami): server adds "2 FREE Can Soda" $0 at
-  // $50+ pickup/curbside, "3 FREE Can Soda" at $100+ delivery —
+  // Free-soda promo (Sami, stacking): server adds the $0 free
+  // line — pickup every $50 food = 2 can soda ($100 = 4…),
+  // delivery every $100 = 3 ($200 = 6…) —
   // never from the client. Subtotal/totals unchanged.
   lines = applyFreeSodaPromo(
     lines,

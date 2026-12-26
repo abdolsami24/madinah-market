@@ -231,7 +231,7 @@ export async function POST(req: Request) {
   if (soldOut) {
     return bad(`${soldOut.name} just sold out — please remove it from your order.`);
   }
-  // Free-soda promo: kiosk is pickup, $50+ server adds 2 free $0.
+  // Free-soda promo (stacking): kiosk is pickup, every $50 server adds 2 free $0 ($100 = 4…).
   lines = applyFreeSodaPromo(
     lines,
     "pickup",

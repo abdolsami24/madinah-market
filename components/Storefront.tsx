@@ -29,7 +29,7 @@ import {
 import DishPopup from "./DishPopup";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
-import { freeSodaOffer, freeSodaState } from "@/lib/promo";
+import { freeSodaName, freeSodaState } from "@/lib/promo";
 import { completeMealItems } from "@/lib/upsell";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import CurbsideHere from "./CurbsideHere";
@@ -756,8 +756,8 @@ export default function Storefront({
   // "Complete your meal" upsell row (Sami, 2026-12-24) — shown in
   // the desktop bag panel and the bag step; one tap adds, ignoring
   // it is no extra step. Items/prices from the live menu.
-  // Free-soda promo banner — pickup $50+ = 2 free, delivery
-  // $100+ = 3 free. Sits right above Complete your meal so the
+  // Free-soda promo banner — pickup every $50 = 2 free
+  // ($100 = 4…), delivery every $100 = 3 free ($200 = 6…). Sits right above Complete your meal so the
   // one-tap drink/side suggestions help reach the threshold.
   // Never promise free soda the kitchen marked sold out (server
   // enforces the same rule at checkout).
@@ -1539,7 +1539,7 @@ export default function Storefront({
       </div>
       {freeSodaEarned && (
         <div className="row">
-          <span>🥤 {freeSodaOffer(fulfillment).name}</span>
+          <span>🥤 {freeSodaName(subtotal, fulfillment)}</span>
           <span>$0.00</span>
         </div>
       )}

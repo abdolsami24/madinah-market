@@ -28,7 +28,7 @@ import {
   supabaseConfigured,
 } from "@/lib/supabase/server";
 import { isKioskUnlocked } from "@/lib/kioskLock";
-import { FREE_SODA_IDS } from "@/lib/promo";
+import { isFreeSodaId } from "@/lib/promo";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import { ensureProfile, getProfile } from "@/lib/profiles";
 import { getPointsStatus } from "@/lib/points";
@@ -128,7 +128,7 @@ export async function GET(req: Request) {
       const storedName = String(raw?.name ?? "An item");
       // Promo line is server-added per order — never reorder it,
       // and don't report it as "skipped" to the customer.
-      if (FREE_SODA_IDS.includes(id)) continue;
+      if (isFreeSodaId(id)) continue;
       const item = menuById[id];
       if (!item || !Number.isFinite(qty) || qty < 1) {
         skipped.push(storedName);

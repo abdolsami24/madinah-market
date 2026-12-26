@@ -10,7 +10,7 @@ import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { formatCents } from "@/lib/menu";
 import { displayDrinkLabel } from "@/lib/drinkLabel";
-import { FREE_SODA_IDS } from "@/lib/promo";
+import { isFreeSodaId } from "@/lib/promo";
 import { saveCart, type CartLine } from "@/lib/cartClient";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 
@@ -229,7 +229,7 @@ export default function AccountPanel() {
     // dish's chosen options and instructions.
     const cart: CartLine[] = [];
     for (const l of order.items_json ?? []) {
-      if (l.id && !FREE_SODA_IDS.includes(l.id) && l.qty > 0) {
+      if (l.id && !isFreeSodaId(l.id) && l.qty > 0) {
         cart.push({
           id: l.id,
           qty: l.qty,

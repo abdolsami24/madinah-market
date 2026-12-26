@@ -8,6 +8,8 @@ struct DealsView: View {
                 Text("🎁 Deals & promotions").font(.title2).bold()
                 card("Free Delivery — order $79.99 or more",
                      "Order $79.99 or more and your delivery is on us — fresh kabobs, zero delivery fee!")
+                card("FREE can soda, every day",
+                     "Pickup: every $50 of food gets 2 FREE can soda ($100 gets 4). Delivery: every $100 gets 3 FREE ($200 gets 6). Added free at checkout.")
                 card("Meal Deal",
                      "Add a Meal Deal to any platter — pita bread + Bottle Coca-Cola.")
                 card("Loyalty points",

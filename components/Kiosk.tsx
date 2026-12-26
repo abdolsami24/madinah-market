@@ -44,7 +44,7 @@ import { KIOSK_ATTRACT_AD } from "@/lib/kioskAttractAd";
 import { monthlyOrderNumberValue } from "@/lib/orderNumber";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
-import { freeSodaState } from "@/lib/promo";
+import { freeSodaName, freeSodaState } from "@/lib/promo";
 import { completeMealItems } from "@/lib/upsell";
 
 interface CartLine {
@@ -1001,7 +1001,7 @@ export default function Kiosk({
                 </div>
                 {freeSodaState(subtotal) === "earned" && !unavailable.has("can-soda") && (
                   <div>
-                    <span>🥤 2 FREE Can Soda</span>
+                    <span>🥤 {freeSodaName(subtotal)}</span>
                     <span>$0.00</span>
                   </div>
                 )}

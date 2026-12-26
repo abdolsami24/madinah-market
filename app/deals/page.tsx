@@ -36,9 +36,10 @@ export default async function DealsPage() {
         <div className="promo-text">
           <strong>🥤 FREE can soda, every day</strong>
           <span>
-            Pickup food orders of $50 or more get 2 FREE can soda; delivery
-            food orders of $100 or more get 3 FREE can soda. Added free at
-            checkout — it will show on your receipt.
+            Pickup: every $50 of food gets 2 FREE can soda — $100 gets 4,
+            $150 gets 6. Delivery: every $100 of food gets 3 FREE can soda
+            — $200 gets 6, $300 gets 9. Food total before tax and tip.
+            Added free at checkout — it will show on your receipt.
           </span>
           <span className="promo-dish">
             <Link href="/menu">Order and earn it →</Link>

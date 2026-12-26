@@ -106,7 +106,7 @@ export async function POST(req: Request) {
   const unavailable = await getUnavailableIds();
   const soldOut = lines.find((l) => unavailable.has(l.id));
   if (soldOut) return bad(`${soldOut.name} just sold out — please remove it from your bag.`);
-  // Free-soda promo: server-added, $50+ pickup / $100+ delivery.
+  // Free-soda promo (stacking): server-added, pickup every $50 = 2, delivery every $100 = 3.
   lines = applyFreeSodaPromo(
     lines,
     fulfillment,
