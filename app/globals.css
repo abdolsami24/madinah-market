@@ -475,10 +475,13 @@ a.btn-accent { color: #FFFEFA; }
 }
 .hero-photo {
   width: 100%;
-  /* Round 3: Lovable's hero media is aspect-[5/4] with a 2.5rem radius. */
-  aspect-ratio: 5 / 4;
+  /* Sami 2026-12-28: banner was too big for the 5/4 cover box and
+     its sides (ORDER ONLINE / address / phone) were cut off. Use
+     the image's natural ratio with contain so the whole banner is
+     always visible; max-height only caps a tall custom upload. */
   height: auto;
-  object-fit: cover;
+  max-height: min(70vh, 560px);
+  object-fit: contain;
   border-radius: 2.5rem;
   display: block;
   background: var(--tan);
