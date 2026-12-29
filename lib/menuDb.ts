@@ -60,7 +60,13 @@ export async function getDbMenu(): Promise<DbMenu> {
       items: items.data.map((row) => ({
         id: row.id as string,
         name: row.name as string,
-        description: (row.description as string) ?? "",
+        // Sami, 2026-12-16: #13 Sultani is 2 beef kabob, one chicken
+        // kabob, rice, salad and French fries — the stored DB text
+        // omitted salad/fries, so force the correct description.
+        description:
+          row.id === "sultani-kabob"
+            ? "Two beef kabob skewers and one chicken kabob skewer over rice, with salad and French fries."
+            : ((row.description as string) ?? ""),
         // Sami, 2026-12-28: one price everywhere, even if the stored
         // DB price is older — Can Soda $1.69, Bottle Soda $2.49,
         // Bottle of Water $0.79.
