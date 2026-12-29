@@ -72,15 +72,24 @@ export function normalizeMealDealForItem(
   groups: OptionGroup[] | undefined
 ): OptionGroup[] | undefined {
   if (!groups) return groups;
-  // Sami, 2026-12-28: Can Soda is $1.69 everywhere — every add-on
-  // choice named can soda (was $1.49), matching the standalone drink.
+  // Sami, 2026-12-28: one price everywhere, matching the standalone
+  // drinks — Can Soda $1.69 (add-ons were $1.49), Bottle Soda $2.49
+  // (add-ons were $2.59), Bottle of Water $0.79 (add-ons were $0.75).
   const priced = groups.map((g) => ({
     ...g,
-    choices: g.choices.map((c) =>
-      /^(add\s+)?can soda$/i.test(c.name.trim())
-        ? { ...c, price_delta_cents: 169 }
-        : c
-    ),
+    choices: g.choices.map((c) => {
+      const name = c.name.trim();
+      if (/^(add\s+)?can soda$/i.test(name)) {
+        return { ...c, price_delta_cents: 169 };
+      }
+      if (/^(add\s+)?bottle (of )?soda$/i.test(name)) {
+        return { ...c, price_delta_cents: 249 };
+      }
+      if (/^(add\s+)?bottle of water$/i.test(name)) {
+        return { ...c, price_delta_cents: 79 };
+      }
+      return c;
+    }),
   }));
   if (itemId !== "beef-burger-fries") return priced;
   return priced.filter(
