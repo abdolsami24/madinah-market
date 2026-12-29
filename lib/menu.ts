@@ -95,7 +95,7 @@ export const MENU: MenuItem[] = [
   // ---- Drinks ---------------------------------------------------------------
   item("yogurt-drink", "Yogurt Drink", "Chilled yogurt drink (doogh).", 259, "Drinks"),
   item("water-bottle", "Bottle of Water", "Bottled drinking water.", 79, "Drinks"),
-  item("can-soda", "Can Soda", "One can of soda.", 159, "Drinks"),
+  item("can-soda", "Can Soda", "One can of soda.", 169, "Drinks"),
   item("bottle-soda", "Bottle of Soda", "One bottle of soda.", 249, "Drinks"),
   item("ginseng-energy", "Ginseng Energy Drink", "Ginseng energy drink.", 199, "Drinks"),
   item("red-bull", "Red Bull 8oz", "Red Bull energy drink, 8 oz can.", 299, "Drinks"),

@@ -3,7 +3,7 @@
   "generated_at": "2026-11-19",
   "source": "Copied item-by-item from www.denverhalal.com/menu (GloriaFood) on 2026-11-17",
   "currency": "USD",
-  "notes": "All option groups are optional multi-select checkboxes. price_delta_cents is added to the item price per selected choice. Standalone drink prices intentionally differ from add-on prices (e.g. Can Soda 159 standalone vs +149 as add-on) — keep both. 2026-11-19 update: 'Meal Deal' groups (sandwiches +500, platters +324) and the family-meal soda groups are single-pick (single: true); Meal Deal choices carry hide_price: true — the popup shows their price only in the Add-button total.",
+  "notes": "All option groups are optional multi-select checkboxes. price_delta_cents is added to the item price per selected choice. Can Soda is 169 everywhere (Sami, 2026-12-28). 2026-11-19 update: 'Meal Deal' groups (sandwiches +500, platters +324) and the family-meal soda groups are single-pick (single: true); Meal Deal choices carry hide_price: true — the popup shows their price only in the Add-button total.",
   "categories": [
     "Platters",
     "Sandwiches",
@@ -56,7 +56,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -168,7 +168,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -280,7 +280,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -418,7 +418,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -506,7 +506,7 @@
             },
             {
               "name": "add can soda",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "add bottle soda",
@@ -553,7 +553,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -671,7 +671,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -809,7 +809,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -906,7 +906,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -1055,7 +1055,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -1141,7 +1141,7 @@
             },
             {
               "name": "CAN SODA",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "BOTTLE SODA",
@@ -1374,7 +1374,7 @@
             },
             {
               "name": "add can soda",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "add bottle soda",
@@ -1466,7 +1466,7 @@
             },
             {
               "name": "add can soda",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "add bottle soda",
@@ -1634,7 +1634,7 @@
             },
             {
               "name": "add can soda",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "add bottle soda",
@@ -1704,7 +1704,7 @@
             },
             {
               "name": "add can soda",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "add bottle soda",
@@ -1774,7 +1774,7 @@
             },
             {
               "name": "add can soda",
-              "price_delta_cents": 149
+              "price_delta_cents": 169
             },
             {
               "name": "add bottle soda",
@@ -1920,7 +1920,7 @@
       "id": "can-soda",
       "name": "Can Soda",
       "description": "One can of soda.",
-      "price_cents": 159,
+      "price_cents": 169,
       "category": "Drinks",
       "number": null,
       "option_groups": []

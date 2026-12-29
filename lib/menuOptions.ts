@@ -71,8 +71,19 @@ export function normalizeMealDealForItem(
   itemId: string,
   groups: OptionGroup[] | undefined
 ): OptionGroup[] | undefined {
-  if (!groups || itemId !== "beef-burger-fries") return groups;
-  return groups.filter(
+  if (!groups) return groups;
+  // Sami, 2026-12-28: Can Soda is $1.69 everywhere — every add-on
+  // choice named can soda (was $1.49), matching the standalone drink.
+  const priced = groups.map((g) => ({
+    ...g,
+    choices: g.choices.map((c) =>
+      /^(add\s+)?can soda$/i.test(c.name.trim())
+        ? { ...c, price_delta_cents: 169 }
+        : c
+    ),
+  }));
+  if (itemId !== "beef-burger-fries") return priced;
+  return priced.filter(
     (g) => !g.name.trim().toLowerCase().startsWith("meal deal")
   );
 }

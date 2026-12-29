@@ -61,7 +61,10 @@ export async function getDbMenu(): Promise<DbMenu> {
         id: row.id as string,
         name: row.name as string,
         description: (row.description as string) ?? "",
-        price_cents: row.price_cents as number,
+        // Sami, 2026-12-28: Can Soda $1.69 everywhere, even if the
+        // stored DB price is older.
+        price_cents:
+          row.id === "can-soda" ? 169 : (row.price_cents as number),
         category: row.category as string,
         number: (row.number as string | null) ?? undefined,
         image: `/images/${row.id as string}.jpg`,
