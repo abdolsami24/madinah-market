@@ -6,7 +6,11 @@
 
 import { getServiceClient } from "./supabase/server";
 import { MENU, CATEGORIES, MENU_BY_ID, type MenuItem } from "./menu";
-import { OPTION_GROUPS_BY_ID, sanitizeOptionGroups } from "./menuOptions";
+import {
+  OPTION_GROUPS_BY_ID,
+  normalizeMealDealForItem,
+  sanitizeOptionGroups,
+} from "./menuOptions";
 
 export interface DbMenu {
   categories: string[];
@@ -65,9 +69,11 @@ export async function getDbMenu(): Promise<DbMenu> {
         // (see supabase/admin-schema.sql). Rows without a valid value fall
         // back to the built-in groups for that dish, so admin edits can
         // never silently drop a dish's options.
-        option_groups:
+        option_groups: normalizeMealDealForItem(
+          row.id as string,
           sanitizeOptionGroups(row.option_groups) ??
-          OPTION_GROUPS_BY_ID[row.id as string],
+            OPTION_GROUPS_BY_ID[row.id as string]
+        ),
       })),
       fromDb: true,
     };

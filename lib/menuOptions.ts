@@ -58,19 +58,42 @@ export function mealDealFirst(groups: OptionGroup[]): OptionGroup[] {
   return [...groups.filter(isMealDeal), ...groups.filter((g) => !isMealDeal(g))];
 }
 
+/**
+ * Sami, 2026-12-28: Beef Burger and Fries (#4) already includes
+ * fries, so its Meal Deal (French Fries + drink) makes no sense —
+ * remove the Meal Deal group for #4 only, everything else same.
+ * Applied on every read path (built-in data below and DB/Admin data
+ * in menuDb), so website, kiosk and the iOS app menu API agree even
+ * if the stored DB groups still contain it. Customers can still add
+ * a drink via Add-ons (add can soda / add bottle soda).
+ */
+export function normalizeMealDealForItem(
+  itemId: string,
+  groups: OptionGroup[] | undefined
+): OptionGroup[] | undefined {
+  if (!groups || itemId !== "beef-burger-fries") return groups;
+  return groups.filter(
+    (g) => !g.name.trim().toLowerCase().startsWith("meal deal")
+  );
+}
+
 /** Built-in option groups per menu item id (22 of the 40 dishes). */
 export const OPTION_GROUPS_BY_ID: Record<string, OptionGroup[]> = {};
 for (const it of items) {
   if (it.option_groups && it.option_groups.length > 0) {
-    OPTION_GROUPS_BY_ID[it.id] = mealDealFirst(it.option_groups.map((g) => ({
-      name: g.name,
-      ...(g.single ? { single: true } : {}),
-      choices: g.choices.map((c) => ({
-        name: c.name,
-        price_delta_cents: c.price_delta_cents,
-        ...(c.hide_price ? { hide_price: true } : {}),
-      })),
-    })));
+    OPTION_GROUPS_BY_ID[it.id] =
+      normalizeMealDealForItem(
+        it.id,
+        mealDealFirst(it.option_groups.map((g) => ({
+          name: g.name,
+          ...(g.single ? { single: true } : {}),
+          choices: g.choices.map((c) => ({
+            name: c.name,
+            price_delta_cents: c.price_delta_cents,
+            ...(c.hide_price ? { hide_price: true } : {}),
+          })),
+        })))
+      ) ?? [];
   }
 }
 
