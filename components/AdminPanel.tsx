@@ -20,6 +20,7 @@ import { deliveryStatusLabel } from "@/lib/deliveryStatus";
 import { adminStatusLabel } from "@/lib/kitchenStatus";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { orderSourceLabel } from "@/lib/orderSource";
+import { orderLineDetail } from "@/lib/orderLineDetail";
 import QrCode from "@/components/QrCode";
 
 // Reserved dish_photos ids for the homepage hero (mirror lib/admin.ts —
@@ -1405,14 +1406,21 @@ export default function AdminPanel() {
                 </div>
                 <h3>Items</h3>
                 <div>
-                  {(selectedOrder.items_json ?? []).map((line, i) => (
+                  {(selectedOrder.items_json ?? []).map((line, i) => {
+                    // Complete detail (Sami, 2026-12-30): menu number
+                    // + what the dish includes, then options/note.
+                    const detail = orderLineDetail(line, state?.menu.items ?? []);
+                    return (
                     <div className="cart-line-wrap" key={i}>
                       <div className="cart-line">
-                        <span>
-                          {line.qty} × {line.name}
-                        </span>
+                        <span>{detail.title}</span>
                         <span className="num">{formatCents(line.line_total_cents)}</span>
                       </div>
+                      {detail.included && (
+                        <div className="line-options">
+                          <span>{detail.included}</span>
+                        </div>
+                      )}
                       {(line.options ?? []).map((opt, j) => (
                         <div className="line-options" key={j}>
                           <span>
@@ -1429,7 +1437,8 @@ export default function AdminPanel() {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="breakdown">
                   <div className="row">
