@@ -85,21 +85,29 @@ export function normalizeMealDealForItem(
     // Sami, 2026-12-30: kiosk Remove group also needs
     // "no lettuce" and "no cucumber" ($0), after no salad/no sauce.
     // Same menu data serves kiosk, website and app.
-    choices: (["remove", "hot sauce"].includes(
+    choices: (["remove", "hot sauce", "extras"].includes(
       g.name.trim().toLowerCase()
     )
       ? [
           ...g.choices,
           ...(g.name.trim().toLowerCase() === "remove"
-            ? ["no lettuce", "no cucumber"]
-            : ["extra white sauce"])
+            ? [
+                { name: "no lettuce", price_delta_cents: 0 },
+                { name: "no cucumber", price_delta_cents: 0 },
+              ]
+            : g.name.trim().toLowerCase() === "hot sauce"
+              ? [{ name: "extra white sauce", price_delta_cents: 0 }]
+              : // Sami, 2026-12-30: platters only (Extras group),
+                // ADD EXTRA FISH $2.99.
+                [{ name: "ADD EXTRA FISH", price_delta_cents: 299 }])
             .filter(
               (n) =>
                 !g.choices.some(
-                  (c) => c.name.trim().toLowerCase() === n
+                  (c) =>
+                    c.name.trim().toLowerCase() ===
+                    n.name.toLowerCase()
                 )
-            )
-            .map((name) => ({ name, price_delta_cents: 0 })),
+            ),
         ]
       : g.choices
     ).map((c) => {
