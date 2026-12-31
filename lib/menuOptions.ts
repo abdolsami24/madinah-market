@@ -72,6 +72,16 @@ export function normalizeMealDealForItem(
   groups: OptionGroup[] | undefined
 ): OptionGroup[] | undefined {
   if (!groups) return groups;
+  // Sami, 2026-12-31: "We don't use tomato, delete option for
+  // tomatoes everywhere." Remove any tomato group/choice on every
+  // read path (website, kiosk, app), and drop groups left empty.
+  groups = groups
+    .filter((g) => !/tomato/i.test(g.name))
+    .map((g) => ({
+      ...g,
+      choices: g.choices.filter((c) => !/tomato/i.test(c.name)),
+    }))
+    .filter((g) => g.choices.length > 0);
   // Sami, 2026-12-28: one price everywhere, matching the standalone
   // drinks — Can Soda $1.69 (add-ons were $1.49), Bottle Soda $2.49
   // (add-ons were $2.59), Bottle of Water $0.79 (add-ons were $0.75).

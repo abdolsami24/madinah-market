@@ -26,7 +26,7 @@ export async function getDbMenu(): Promise<DbMenu> {
       supabase.from("menu_items").select("*").order("sort", { ascending: true }),
     ]);
     if (cats.error || items.error || !items.data || items.data.length === 0) {
-      return { categories: [...CATEGORIES], items: MENU, fromDb: false };
+      return { categories: [...CATEGORIES], items: MENU.filter((i) => i.id !== "grilled-tomatoes"), fromDb: false };
     }
     // Corrupt rows (duplicate ids, missing name/category, negative or
     // non-integer price) must never reach display or checkout pricing
@@ -41,7 +41,7 @@ export async function getDbMenu(): Promise<DbMenu> {
         typeof row.category !== "string" || !row.category ||
         !Number.isInteger(price) || price < 0
       ) {
-        return { categories: [...CATEGORIES], items: MENU, fromDb: false };
+        return { categories: [...CATEGORIES], items: MENU.filter((i) => i.id !== "grilled-tomatoes"), fromDb: false };
       }
       seenIds.add(id);
     }
@@ -57,7 +57,7 @@ export async function getDbMenu(): Promise<DbMenu> {
     }
     return {
       categories,
-      items: items.data.map((row) => ({
+      items: items.data.filter((row) => row.id !== "grilled-tomatoes").map((row) => ({
         id: row.id as string,
         name: row.name as string,
         // Sami, 2026-12-16: #13 Sultani is 2 beef kabob, one chicken
@@ -94,13 +94,13 @@ export async function getDbMenu(): Promise<DbMenu> {
       fromDb: true,
     };
   } catch {
-    return { categories: [...CATEGORIES], items: MENU, fromDb: false };
+    return { categories: [...CATEGORIES], items: MENU.filter((i) => i.id !== "grilled-tomatoes"), fromDb: false };
   }
 }
 
 /** Trusted price source for checkout: DB menu when available. */
 export async function getPricingMenuById(): Promise<Record<string, MenuItem>> {
   const db = await getDbMenu();
-  if (!db.fromDb) return MENU_BY_ID;
+  if (!db.fromDb) return Object.fromEntries(Object.entries(MENU_BY_ID).filter(([id]) => id !== "grilled-tomatoes"));
   return Object.fromEntries(db.items.map((i) => [i.id, i]));
 }
