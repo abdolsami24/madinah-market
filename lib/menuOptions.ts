@@ -77,13 +77,22 @@ export function normalizeMealDealForItem(
   // (add-ons were $2.59), Bottle of Water $0.79 (add-ons were $0.75).
   const priced = groups.map((g) => ({
     ...g,
+    // Sami, 2026-12-30: "Hot Sauce" group renamed "Sauce", with
+    // "extra white sauce" ($0) beside "add hot sauce".
+    ...(g.name.trim().toLowerCase() === "hot sauce"
+      ? { name: "Sauce" }
+      : {}),
     // Sami, 2026-12-30: kiosk Remove group also needs
     // "no lettuce" and "no cucumber" ($0), after no salad/no sauce.
     // Same menu data serves kiosk, website and app.
-    choices: (g.name.trim().toLowerCase() === "remove"
+    choices: (["remove", "hot sauce"].includes(
+      g.name.trim().toLowerCase()
+    )
       ? [
           ...g.choices,
-          ...["no lettuce", "no cucumber"]
+          ...(g.name.trim().toLowerCase() === "remove"
+            ? ["no lettuce", "no cucumber"]
+            : ["extra white sauce"])
             .filter(
               (n) =>
                 !g.choices.some(
