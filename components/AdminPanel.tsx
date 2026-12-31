@@ -20,7 +20,7 @@ import { deliveryStatusLabel } from "@/lib/deliveryStatus";
 import { adminStatusLabel } from "@/lib/kitchenStatus";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { orderSourceLabel } from "@/lib/orderSource";
-import { orderLineDetail } from "@/lib/orderLineDetail";
+import { orderLineTitle } from "@/lib/orderLineDetail";
 import QrCode from "@/components/QrCode";
 
 // Reserved dish_photos ids for the homepage hero (mirror lib/admin.ts —
@@ -1407,20 +1407,15 @@ export default function AdminPanel() {
                 <h3>Items</h3>
                 <div>
                   {(selectedOrder.items_json ?? []).map((line, i) => {
-                    // Complete detail (Sami, 2026-12-30): menu number
-                    // + what the dish includes, then options/note.
-                    const detail = orderLineDetail(line, state?.menu.items ?? []);
+                    // Main name only (Sami, 2026-12-30): menu number
+                    // + dish name, then options/note. No description.
+                    const title = orderLineTitle(line, state?.menu.items ?? []);
                     return (
                     <div className="cart-line-wrap" key={i}>
                       <div className="cart-line">
-                        <span>{detail.title}</span>
+                        <span>{title}</span>
                         <span className="num">{formatCents(line.line_total_cents)}</span>
                       </div>
-                      {detail.included && (
-                        <div className="line-options">
-                          <span>{detail.included}</span>
-                        </div>
-                      )}
                       {(line.options ?? []).map((opt, j) => (
                         <div className="line-options" key={j}>
                           <span>
