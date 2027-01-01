@@ -170,6 +170,17 @@ export function freeSodaState(
   return "quiet";
 }
 
+/** Sami, 2026-12-31: Family Meals already come with drinks, so
+ *  their price does NOT count toward free can soda. Other food in
+ *  the same order still counts normally. */
+export function promoEligibleSubtotalCents(
+  lines: { id: string; line_total_cents: number }[]
+): number {
+  return lines
+    .filter((l) => !l.id.startsWith("family-meal-deal") && !isFreeSodaId(l.id))
+    .reduce((s, l) => s + l.line_total_cents, 0);
+}
+
 export function hasFreeSoda(lines: { id: string }[]): boolean {
   return lines.some((l) => isFreeSodaId(l.id));
 }
@@ -193,7 +204,7 @@ export function applyFreeSodaPromo(
   // from the menu): the ticket line would force a substitution or a
   // refusal at pickup.
   if (!canSodaAvailable) return base;
-  const subtotal = base.reduce((s, l) => s + l.line_total_cents, 0);
+  const subtotal = promoEligibleSubtotalCents(base);
   const qty = freeSodaQty(subtotal, fulfillment);
   if (qty === 0) return base;
   return [

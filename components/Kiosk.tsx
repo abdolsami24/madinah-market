@@ -44,7 +44,7 @@ import { KIOSK_ATTRACT_AD } from "@/lib/kioskAttractAd";
 import { monthlyOrderNumberValue } from "@/lib/orderNumber";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
-import { freeSodaName, freeSodaState, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
+import { freeSodaName, freeSodaState, promoEligibleSubtotalCents, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
 import { completeMealItems } from "@/lib/upsell";
 
 interface CartLine {
@@ -242,6 +242,9 @@ export default function Kiosk({
   );
   const cartCount = cart.reduce((s, l) => s + l.qty, 0);
   const subtotal = cart.reduce((s, l) => s + l.unit_cents * l.qty, 0);
+  const promoSubtotal = promoEligibleSubtotalCents(
+    cart.map((l) => ({ id: l.id, line_total_cents: l.unit_cents * l.qty }))
+  );
   const serviceFeeCents = computeServiceFeeCents(subtotal, serviceFee);
   const taxCents = taxFor(subtotal);
   const total = subtotal + serviceFeeCents + taxCents + tipCents;
@@ -955,14 +958,14 @@ export default function Kiosk({
               </div>
               {cart.length > 0 && !unavailable.has("can-soda") && (
                 <FreeSodaPromo
-                  subtotalCents={subtotal}
+                  subtotalCents={promoSubtotal}
                   welcomeEligible={checkIn ? checkIn.welcomeEligible : null}
                   welcomeGuest={!checkIn}
                 />
               )}
               {cart.length > 0 && (
                 <CompleteMeal
-                  items={completeMealItems(menu, cart, unavailable, (subtotal >= 5000 || (checkIn?.welcomeEligible === true && subtotal >= WELCOME_SODA_MIN_CENTS)) && !unavailable.has("can-soda"))}
+                  items={completeMealItems(menu, cart, unavailable, (promoSubtotal >= 5000 || (checkIn?.welcomeEligible === true && subtotal >= WELCOME_SODA_MIN_CENTS)) && !unavailable.has("can-soda"))}
                   photoOf={photoOf}
                   onAdd={(item) => {
                     bumpActivity();
@@ -1015,9 +1018,9 @@ export default function Kiosk({
                   <span>Subtotal</span>
                   <span>{formatCents(subtotal)}</span>
                 </div>
-                {freeSodaState(subtotal) === "earned" && !unavailable.has("can-soda") && (
+                {freeSodaState(promoSubtotal) === "earned" && !unavailable.has("can-soda") && (
                   <div>
-                    <span>🥤 {freeSodaName(subtotal)}</span>
+                    <span>🥤 {freeSodaName(promoSubtotal)}</span>
                     <span>$0.00</span>
                   </div>
                 )}

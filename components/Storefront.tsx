@@ -29,7 +29,7 @@ import {
 import DishPopup from "./DishPopup";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
-import { freeSodaName, freeSodaState, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
+import { freeSodaName, freeSodaState, promoEligibleSubtotalCents, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
 import { completeMealItems } from "@/lib/upsell";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import CurbsideHere from "./CurbsideHere";
@@ -771,13 +771,14 @@ export default function Storefront({
   // enforces the same rule at checkout).
   const canSodaAvailable =
     menu.some((m) => m.id === "can-soda") && !unavailableSet.has("can-soda");
+  const promoSubtotal = promoEligibleSubtotalCents(lines.map((l) => ({ id: l.item.id, line_total_cents: l.line_total_cents })));
   const freeSodaEarned =
-    canSodaAvailable && freeSodaState(subtotal, fulfillment) === "earned";
+    canSodaAvailable && freeSodaState(promoSubtotal, fulfillment) === "earned";
   const welcomeEarned =
     canSodaAvailable && welcomeEligible === true && subtotal >= WELCOME_SODA_MIN_CENTS;
   const freeSodaJsx = canSodaAvailable ? (
     <FreeSodaPromo
-      subtotalCents={subtotal}
+      subtotalCents={promoSubtotal}
       fulfillment={fulfillment}
       welcomeEligible={welcomeEligible}
       welcomeGuest={!accountEmail}
@@ -1561,7 +1562,7 @@ export default function Storefront({
       </div>
       {freeSodaEarned && (
         <div className="row">
-          <span>🥤 {freeSodaName(subtotal, fulfillment)}</span>
+          <span>🥤 {freeSodaName(promoSubtotal, fulfillment)}</span>
           <span>$0.00</span>
         </div>
       )}
