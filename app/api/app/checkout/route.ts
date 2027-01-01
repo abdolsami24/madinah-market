@@ -9,6 +9,7 @@
 
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals, computeTipCents } from "@/lib/pricing";
+import { soldOutOptionDishId } from "@/lib/menuOptions";
 import { verifyQuoteForCheckout, getDeliverySettings, markupFor } from "@/lib/delivery";
 import { getFeeSettings } from "@/lib/fees";
 import { computeServiceFeeCents, customerDeliveryCents, freeDeliveryApplies } from "@/lib/feePricing";
@@ -104,7 +105,14 @@ export async function POST(req: Request) {
     return bad(err instanceof Error ? err.message : "Invalid cart");
   }
   const unavailable = await getUnavailableIds();
-  const soldOut = lines.find((l) => unavailable.has(l.id));
+  const soldOut =
+    lines.find((l) => unavailable.has(l.id)) ??
+    lines.find((l) =>
+      (l.options ?? []).some((o) => {
+        const dishId = soldOutOptionDishId(o.name);
+        return dishId !== null && unavailable.has(dishId);
+      })
+    );
   if (soldOut) return bad(`${soldOut.name} just sold out — please remove it from your bag.`);
   // Free-soda promo (stacking): server-added, pickup every $50 = 2, delivery every $100 = 3.
   lines = applyFreeSodaPromo(

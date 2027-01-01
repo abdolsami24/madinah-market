@@ -439,14 +439,25 @@ async function listPaidOrdersForTax(): Promise<TaxOrderRow[]> {
     "created_at, subtotal_cents, discount_cents, tax_cents, delivery_fee_cents, tip_cents, total_cents, fulfillment",
   ];
   for (const cols of selects) {
-    const { data, error } = await supabase
-      .from("orders")
-      .select(cols)
-      .eq("payment_status", "paid")
-      .neq("kitchen_status", "cancelled")
-      .order("created_at", { ascending: true })
-      .limit(20000);
-    if (!error) return (data as unknown as TaxOrderRow[]) ?? [];
+    // Audit 2026-12-31: paginate — a single limit(20000) oldest-first
+    // silently dropped the newest months once lifetime paid orders
+    // passed 20k, understating the tax report.
+    const rows: TaxOrderRow[] = [];
+    let failed = false;
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from("orders")
+        .select(cols)
+        .eq("payment_status", "paid")
+        .neq("kitchen_status", "cancelled")
+        .order("created_at", { ascending: true })
+        .range(from, from + 999);
+      if (error) { failed = true; break; }
+      const batch = (data as unknown as TaxOrderRow[]) ?? [];
+      rows.push(...batch);
+      if (batch.length < 1000) break;
+    }
+    if (!failed) return rows;
   }
   return [];
 }

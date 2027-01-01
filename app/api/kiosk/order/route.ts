@@ -86,6 +86,7 @@
 import { asapOrderingProblem } from "@/lib/hours";
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals } from "@/lib/pricing";
+import { soldOutOptionDishId } from "@/lib/menuOptions";
 import { getFeeSettings } from "@/lib/fees";
 import { computeServiceFeeCents } from "@/lib/feePricing";
 import {
@@ -228,7 +229,14 @@ export async function POST(req: Request) {
 
   // Sold-out dishes (admin-marked) cannot be ordered.
   const unavailable = await getUnavailableIds();
-  const soldOut = lines.find((l) => unavailable.has(l.id));
+  const soldOut =
+    lines.find((l) => unavailable.has(l.id)) ??
+    lines.find((l) =>
+      (l.options ?? []).some((o) => {
+        const dishId = soldOutOptionDishId(o.name);
+        return dishId !== null && unavailable.has(dishId);
+      })
+    );
   if (soldOut) {
     return bad(`${soldOut.name} just sold out — please remove it from your order.`);
   }

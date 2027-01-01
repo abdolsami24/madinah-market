@@ -20,6 +20,7 @@
 
 import { NextResponse } from "next/server";
 import { buildLines, computeTotals, computeTipCents } from "@/lib/pricing";
+import { soldOutOptionDishId } from "@/lib/menuOptions";
 import { verifyQuoteForCheckout, getDeliverySettings, markupFor } from "@/lib/delivery";
 import { geocodeAddress, milesBetween, restaurantCoords } from "@/lib/geocode";
 import { shipdayRateCents } from "@/lib/deliveryPricing";
@@ -150,7 +151,14 @@ export async function POST(req: Request) {
 
   // Sold-out dishes (admin-marked) cannot be ordered.
   const unavailable = await getUnavailableIds();
-  const soldOut = lines.find((l) => unavailable.has(l.id));
+  const soldOut =
+    lines.find((l) => unavailable.has(l.id)) ??
+    lines.find((l) =>
+      (l.options ?? []).some((o) => {
+        const dishId = soldOutOptionDishId(o.name);
+        return dishId !== null && unavailable.has(dishId);
+      })
+    );
   if (soldOut) {
     return bad(`${soldOut.name} just sold out — please remove it from your cart.`);
   }

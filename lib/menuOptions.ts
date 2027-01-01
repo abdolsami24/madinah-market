@@ -315,7 +315,14 @@ export function validateSelectedOptions(
     const key = `${group}::${name}`;
     if (seen.has(key)) return null;
     seen.add(key);
-    const g = (groups ?? []).find((x) => x.name === group);
+    // Audit 2026-12-31: carts saved before the 2026-12-30 rename
+    // carry group "Hot Sauce"; alias it to "Sauce" so checkout
+    // does not break on a stale cart.
+    const g =
+      (groups ?? []).find((x) => x.name === group) ??
+      (group === "Hot Sauce"
+        ? (groups ?? []).find((x) => x.name === "Sauce")
+        : undefined);
     const choice = g?.choices.find((x) => x.name === name);
     if (!choice) return null;
     // Pick-one groups are enforced HERE, not just in the popup: a
@@ -329,6 +336,18 @@ export function validateSelectedOptions(
     out.push({ group, name, price_delta_cents: choice.price_delta_cents });
   }
   return out;
+}
+
+/** Audit 2026-12-31: sold-out is dish-level, but drinks/fish also
+ *  sell as options. Map known option choices to their dish id so
+ *  checkout can reject them when that dish is sold out. */
+export function soldOutOptionDishId(optionName: string): string | null {
+  const n = optionName.trim().toLowerCase();
+  if (/(^|\b)can soda\b/.test(n)) return "can-soda";
+  if (/bottle (of )?water/.test(n)) return "water-bottle";
+  if (/extra fish/.test(n)) return "fry-fish-rice";
+  if (/bottle (of )?soda|coca-cola|diet coke/.test(n)) return "bottle-soda";
+  return null;
 }
 
 /** Stable signature so identical option sets merge into one cart line. */

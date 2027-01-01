@@ -959,6 +959,7 @@ export default function Kiosk({
               {cart.length > 0 && !unavailable.has("can-soda") && (
                 <FreeSodaPromo
                   subtotalCents={promoSubtotal}
+                  welcomeSubtotalCents={subtotal}
                   welcomeEligible={checkIn ? checkIn.welcomeEligible : null}
                   welcomeGuest={!checkIn}
                 />

@@ -54,6 +54,7 @@ const FAMILY_MEAL_DETAIL: Record<string, string> = {
 export function familyMealDetail(line: {
   id?: string;
   name: string;
+  qty?: number;
   options?: { name: string }[];
 }): string | null {
   const detail = line.id ? FAMILY_MEAL_DETAIL[line.id] : undefined;
@@ -61,7 +62,10 @@ export function familyMealDetail(line: {
   const sodaPicked = (line.options ?? []).some((o) =>
     /coca-cola|diet coke/i.test(o.name)
   );
-  return sodaPicked
+  const one = sodaPicked
     ? detail.replace(/, \d+ Bottle Coca-Cola$/, "")
     : detail;
+  // Audit 2026-12-31: 2+ family meals must not read as one meal.
+  const qty = Math.max(1, Math.floor(line.qty ?? 1));
+  return qty > 1 ? `EACH of ${qty}: ${one}` : one;
 }

@@ -51,6 +51,8 @@ interface SquareWebhookEvent {
         id?: string;
         status?: string;
         amount_money?: { amount?: number; currency?: string };
+        tip_money?: { amount?: number; currency?: string };
+        total_money?: { amount?: number; currency?: string };
       };
     };
   };
@@ -145,10 +147,18 @@ export async function POST(req: Request) {
             const done = await finalizeSquareOrder(
               (data as { id: number }).id,
               payment.id,
-              payment.amount_money?.currency === "USD" &&
-                typeof payment.amount_money.amount === "number"
-                ? payment.amount_money.amount
-                : null
+              // Audit 2026-12-31: amount_money excludes tip;
+              // total_money is amount+tip = order due.
+              payment.total_money?.currency === "USD" &&
+                typeof payment.total_money.amount === "number"
+                ? payment.total_money.amount
+                : payment.amount_money?.currency === "USD" &&
+                    typeof payment.amount_money.amount === "number"
+                  ? payment.amount_money.amount +
+                    (typeof payment.tip_money?.amount === "number"
+                      ? payment.tip_money.amount
+                      : 0)
+                  : null
             );
             if (!done) {
               return NextResponse.json({ ok: false }, { status: 500 });

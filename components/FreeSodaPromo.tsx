@@ -24,12 +24,16 @@ import {
 
 export default function FreeSodaPromo({
   subtotalCents,
+  welcomeSubtotalCents,
   fulfillment = "pickup",
   welcomeEligible = null,
   welcomeGuest = false,
   onWelcomeGuest,
 }: {
   subtotalCents: number;
+  /** Full food subtotal for the welcome rule (family meals count
+   *  there, unlike the free-soda promo). Defaults to subtotalCents. */
+  welcomeSubtotalCents?: number;
   fulfillment?: string;
   /** Signed-in account with no prior paid order / no claim yet
    *  (server-checked preview; claim is atomic at payment). */
@@ -38,7 +42,8 @@ export default function FreeSodaPromo({
   welcomeGuest?: boolean;
   onWelcomeGuest?: () => void;
 }) {
-  if (subtotalCents <= 0) return null;
+  const welcomeSubtotal = welcomeSubtotalCents ?? subtotalCents;
+  if (subtotalCents <= 0 && welcomeSubtotal <= 0) return null;
   const offer = freeSodaOffer(fulfillment);
   const state = freeSodaState(subtotalCents, fulfillment);
   const earnedQty = freeSodaQty(subtotalCents, fulfillment);
@@ -54,13 +59,13 @@ export default function FreeSodaPromo({
   const step = formatCents(offer.step_cents).replace(/\.00$/, "");
   const showBar = state === "near" || (state === "earned" && nearNext);
   const welcomeRemaining = formatCents(
-    Math.max(0, WELCOME_SODA_MIN_CENTS - subtotalCents)
+    Math.max(0, WELCOME_SODA_MIN_CENTS - welcomeSubtotal)
   );
   const welcomeJsx =
     welcomeEligible === true ? (
       <div className="free-soda-promo earned" role="status" aria-label="Welcome free soda">
         <div className="free-soda-promo-text">
-          {subtotalCents >= WELCOME_SODA_MIN_CENTS ? (
+          {welcomeSubtotal >= WELCOME_SODA_MIN_CENTS ? (
             <>
               🎉 <strong>Welcome 1 FREE Can Soda!</strong>
               <span> First order $10+ — added free, it will show on your receipt.</span>
@@ -76,7 +81,7 @@ export default function FreeSodaPromo({
     ) : welcomeGuest ? (
       <div className="free-soda-promo quiet" role="status" aria-label="Welcome free soda">
         <div className="free-soda-promo-text">
-          {subtotalCents >= WELCOME_SODA_MIN_CENTS ? (
+          {welcomeSubtotal >= WELCOME_SODA_MIN_CENTS ? (
             <>
               🥤 <strong>Create an account and get 1 FREE Can Soda</strong>
               <span> on your first order $10+! </span>

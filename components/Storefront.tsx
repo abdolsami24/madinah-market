@@ -779,6 +779,7 @@ export default function Storefront({
   const freeSodaJsx = canSodaAvailable ? (
     <FreeSodaPromo
       subtotalCents={promoSubtotal}
+      welcomeSubtotalCents={subtotal}
       fulfillment={fulfillment}
       welcomeEligible={welcomeEligible}
       welcomeGuest={!accountEmail}
