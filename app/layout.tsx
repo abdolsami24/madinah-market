@@ -19,12 +19,22 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Madinah Market — Halal Kabobs in Aurora, CO",
+  title: "Madinah Market — Halal Restaurant & Kabobs in Aurora, Denver CO",
   description:
     "Madinah Market — Aurora, Colorado · 100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online. 3126 S Parker Rd, Aurora, CO. Call 720-763-0786.",
   metadataBase: new URL("https://www.denverhalal.com"),
+  // Sami, 2026-12-31 SEO fix: canonical (denverhalal.com is the main
+  // site, not the taqwaacenter.com duplicate) + search keywords.
+  alternates: { canonical: "https://www.denverhalal.com" },
+  keywords: [
+    "halal restaurant Aurora", "halal food Denver", "halal kabob Aurora CO",
+    "Madinah Market", "kobideh kabob", "lamb shank", "sultani kabob",
+    "chicken tikka kabob", "lamb gyro", "Afghan food Denver",
+    "Persian food Aurora", "Middle Eastern restaurant Aurora",
+    "halal delivery Aurora", "order halal food online",
+  ],
   openGraph: {
-    title: "Madinah Market — Halal Kabobs in Aurora, CO",
+    title: "Madinah Market — Halal Restaurant & Kabobs in Aurora, Denver CO",
     description: "100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online.",
     url: "https://www.denverhalal.com",
     siteName: "Madinah Market",
@@ -50,6 +60,38 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
       <body>
+        {/* Sami, 2026-12-31 SEO fix: Restaurant structured data so
+            Google shows hours, menu, phone and location in search. */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Restaurant",
+              name: "Madinah Market",
+              alternateName: "Madinah Bakery & Kabob",
+              url: "https://www.denverhalal.com",
+              telephone: "+1-720-763-0786",
+              servesCuisine: ["Halal", "Turkish", "Afghan", "Persian", "Middle Eastern"],
+              priceRange: "$",
+              address: {
+                "@type": "PostalAddress",
+                streetAddress: "3126 S Parker Rd",
+                addressLocality: "Aurora",
+                addressRegion: "CO",
+                postalCode: "80014",
+                addressCountry: "US",
+              },
+              openingHoursSpecification: [
+                { "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday"], opens: "10:00", closes: "19:50" },
+                { "@type": "OpeningHoursSpecification", dayOfWeek: ["Friday", "Saturday"], opens: "10:00", closes: "20:00" },
+                { "@type": "OpeningHoursSpecification", dayOfWeek: "Sunday", opens: "10:00", closes: "19:00" },
+              ],
+              hasMenu: "https://www.denverhalal.com/menu",
+              acceptsReservations: "False",
+            }),
+          }}
+        />
         <TopNav />
         {children}
         <ServiceWorkerRegister />

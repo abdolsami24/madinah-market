@@ -24,11 +24,11 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Madinah Market — Halal Kabobs in Aurora, CO",
+  title: "Madinah Market — Halal Restaurant & Kabobs in Aurora, Denver CO",
   description:
     "Madinah Market — Aurora, Colorado · 100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online. 3126 S Parker Rd, Aurora, CO. Call 720-763-0786.",
   openGraph: {
-    title: "Madinah Market — Halal Kabobs in Aurora, CO",
+    title: "Madinah Market — Halal Restaurant & Kabobs in Aurora, Denver CO",
     description:
       "100% halal. Fire-grilled kabobs, fresh bread and saffron rice. Order pickup or delivery online.",
     url: "https://www.denverhalal.com",
