@@ -45,6 +45,7 @@ import { formatCents, MENU_BY_ID } from "./menu";
 import { displayDrinkLabel } from "./drinkLabel";
 import { getPricingMenuById } from "./menuDb";
 import { freshKdsMode } from "./fulfillment";
+import { familyMealDetail } from "./orderLineDetail";
 import {
   formatMonthlyOrderNumber,
   monthlyOrderNumberValue,
@@ -288,7 +289,12 @@ export function buildFreshKdsPayload(
         name: num && !line.name.startsWith("#") ? `${num} ${line.name}` : line.name,
         qty: line.qty,
         price: formatCents(unitWithOptions),
-        mods: (line.options ?? []).map((o) => ({ name: displayDrinkLabel(o.name), qty: 1 })),
+        mods: [
+          ...(familyMealDetail(line)
+            ? [{ name: familyMealDetail(line) as string, qty: 1 }]
+            : []),
+          ...(line.options ?? []).map((o) => ({ name: displayDrinkLabel(o.name), qty: 1 })),
+        ],
       };
       if (line.instructions?.trim()) {
         item.specialInstructions = line.instructions.trim();

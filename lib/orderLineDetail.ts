@@ -34,3 +34,34 @@ export function orderLineTitle(
     );
   return `${line.qty} × ${item?.number ? `${item.number} ` : ""}${line.name}`;
 }
+
+// Sami, 2026-12-31: Family Meal orders must show what is inside the
+// meal in the kitchen, on the printed ticket and on Fresh KDS —
+// "Family Meal Deal" alone does not tell the kitchen what to make.
+// Soda choice still shows as the customer's option; when no soda
+// choice was picked, the included Bottle Coca-Cola is named here.
+const FAMILY_MEAL_DETAIL: Record<string, string> = {
+  "family-meal-deal":
+    "Serves 4-5: Rice, 8 Kobideh Kabob, 4 Chicken Kabob, French Fries, Salad, 4 Pita Bread, 4 Bottle Coca-Cola",
+  "family-meal-deal-large":
+    "Serves 8-10: Rice, 16 Kobideh Kabob, 8 Chicken Kabob, French Fries, Salad, 8 Pita Bread, 8 Bottle Coca-Cola",
+  "family-meal-deal-lamb":
+    "Serves 4-5: Rice, 4 Lamb Shank, French Fries, Salad, 4 Pita Bread, 4 Bottle Coca-Cola",
+  "family-meal-deal-lamb-large":
+    "Serves 8-9: Rice, 8 Lamb Shank, French Fries, Salad, 8 Pita Bread, 8 Bottle Coca-Cola",
+};
+
+export function familyMealDetail(line: {
+  id?: string;
+  name: string;
+  options?: { name: string }[];
+}): string | null {
+  const detail = line.id ? FAMILY_MEAL_DETAIL[line.id] : undefined;
+  if (!detail) return null;
+  const sodaPicked = (line.options ?? []).some((o) =>
+    /coca-cola|diet coke/i.test(o.name)
+  );
+  return sodaPicked
+    ? detail.replace(/, \d+ Bottle Coca-Cola$/, "")
+    : detail;
+}

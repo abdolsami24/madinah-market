@@ -37,6 +37,7 @@ import { formatDenverTime, isNextDaySchedule } from "./hours";
 import { encodeQr, qrModuleString } from "./qrcode";
 import { siteUrl } from "./stripe";
 import { orderSourceLabel } from "./orderSource";
+import { familyMealDetail } from "./orderLineDetail";
 import {
   formatMonthlyOrderNumber,
   monthlyOrderNumberValue,
@@ -798,6 +799,8 @@ export function buildTicketText(
     const name =
       num && !line.name.startsWith("#") ? `${num} ${line.name}` : line.name;
     lines.push(...wrap(`${line.qty} x ${name}`));
+    const famDetail = familyMealDetail(line);
+    if (famDetail) lines.push(...wrap(famDetail, 2, 4));
     for (const opt of line.options ?? []) {
       lines.push(`  + ${shortenOption(opt.name)}`);
     }
