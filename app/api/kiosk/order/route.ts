@@ -101,7 +101,8 @@ import { isKioskUnlocked, kioskPayToken } from "@/lib/kioskLock";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
 import { markOrderPaid } from "@/lib/orders";
-import { applyFreeSodaPromo, hasFreeSoda, WELCOME_SODA_ID, WELCOME_SODA_NAME } from "@/lib/promo";
+import { applyFreeSodaPromo, hasFreeSoda, promoEligibleSubtotalCents, WELCOME_SODA_ID, WELCOME_SODA_NAME } from "@/lib/promo";
+import { normalizeCouponCode, validateWeekend5, weekend5AlreadyUsed, weekend5Line } from "@/lib/coupon";
 import { markPaidWithWelcome } from "@/lib/welcomeSoda";
 import { verifyCheckinRequest } from "@/lib/kioskCheckin";
 import {
@@ -246,6 +247,31 @@ export async function POST(req: Request) {
     "pickup",
     !!pricingMenu["can-soda"] && !unavailable.has("can-soda")
   );
+  // Coupon WEEKEND5: kiosk is pickup; one use per phone, so the
+  // customer must check in with their phone number first.
+  let coupon_discount_cents = 0;
+  const couponCode = normalizeCouponCode(body.coupon_code);
+  if (couponCode) {
+    if (!kioskUser?.phone) {
+      return bad("Check in with your phone number first to use coupon WEEKEND5, or ask at the counter.");
+    }
+    const check = validateWeekend5({
+      code: couponCode,
+      fulfillment: "pickup",
+      eligible_subtotal_cents: promoEligibleSubtotalCents(lines),
+    });
+    if (!check.ok) return bad(check.error);
+    try {
+      if (await weekend5AlreadyUsed(getServiceClient() as never, kioskUser.phone)) {
+        return bad("Coupon WEEKEND5 was already used with this phone number.");
+      }
+    } catch (err) {
+      console.error("[kiosk] coupon check failed:", err);
+      return bad("Coupon could not be checked. Please ask at the counter.", 500);
+    }
+    coupon_discount_cents = check.discount_cents;
+    lines = [...lines, weekend5Line(coupon_discount_cents)];
+  }
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -258,7 +284,7 @@ export async function POST(req: Request) {
 
   // Pickup totals: no delivery fee, no discount; the tip is the one
   // validated above. computeTotals echoes it back as totals.tip_cents.
-  const totals = computeTotals(lines, 0, tip_cents, 0, service_fee_cents);
+  const totals = computeTotals(lines, 0, tip_cents, coupon_discount_cents, service_fee_cents);
   const giftCode = normalizeCode(body.gift_card_code);
   let giftBalance = 0;
   if (giftCode) {
@@ -347,7 +373,7 @@ export async function POST(req: Request) {
     customer_phone: kioskUser?.phone ?? null,
     items_json: lines,
     subtotal_cents: totals.subtotal_cents,
-    discount_cents: 0,
+    discount_cents: totals.discount_cents,
     points_redeemed: 0,
     tax_cents: totals.tax_cents,
     delivery_fee_cents: 0,

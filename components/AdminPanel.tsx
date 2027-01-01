@@ -1443,7 +1443,9 @@ export default function AdminPanel() {
                   {selectedOrder.discount_cents > 0 && (
                     <div className="row">
                       <span>
-                        Loyalty discount
+                        {(selectedOrder.items_json ?? []).some((l) => l.name.startsWith("Coupon WEEKEND5"))
+                          ? "Coupon WEEKEND5 discount"
+                          : "Loyalty discount"}
                         {selectedOrder.points_redeemed > 0
                           ? ` (${selectedOrder.points_redeemed} pts)`
                           : ""}

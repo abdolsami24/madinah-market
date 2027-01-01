@@ -44,7 +44,8 @@ import type Stripe from "stripe";
 import { websiteOrderSource } from "@/lib/orderSource";
 import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
 import { markOrderPaid } from "@/lib/orders";
-import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
+import { applyFreeSodaPromo, hasFreeSoda, promoEligibleSubtotalCents } from "@/lib/promo";
+import { normalizeCouponCode, validateWeekend5, weekend5AlreadyUsed, weekend5Line } from "@/lib/coupon";
 
 export const dynamic = "force-dynamic";
 
@@ -171,6 +172,31 @@ export async function POST(req: Request) {
     fulfillment,
     !!pricingMenu["can-soda"] && !unavailable.has("can-soda")
   );
+
+  // Coupon WEEKEND5 (Sami, 2027-01-01): pickup, eligible food
+  // $100+ (family meals excluded), 5% off, expires Sun Jan 3
+  // 6:45 PM Denver, one use per phone. Server-validated; the
+  // $0 coupon line rides in items_json, money in discount_cents.
+  let coupon_discount_cents = 0;
+  const couponCode = normalizeCouponCode(body.coupon_code);
+  if (couponCode) {
+    const check = validateWeekend5({
+      code: couponCode,
+      fulfillment,
+      eligible_subtotal_cents: promoEligibleSubtotalCents(lines),
+    });
+    if (!check.ok) return bad(check.error);
+    try {
+      if (await weekend5AlreadyUsed(getServiceClient() as never, customer_phone)) {
+        return bad("Coupon WEEKEND5 was already used with this phone number.");
+      }
+    } catch (err) {
+      console.error("[checkout] coupon check failed:", err);
+      return bad("Coupon could not be checked. Please try again, or remove the coupon.", 500);
+    }
+    coupon_discount_cents = check.discount_cents;
+    lines = [...lines, weekend5Line(coupon_discount_cents)];
+  }
 
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
 
@@ -327,7 +353,7 @@ export async function POST(req: Request) {
   // Loyalty redemption (signed-in customers only): the server checks the
   // real balance and applies whole 100-point blocks ($5.00 each) off the
   // subtotal. The client's numbers are never trusted.
-  let discount_cents = 0;
+  let discount_cents = coupon_discount_cents;
   let points_redeemed = 0;
   if (body.use_points === true) {
     // The customer explicitly ticked Use my points: never silently
@@ -347,7 +373,7 @@ export async function POST(req: Request) {
       }
       if (status.unlocked) {
         const redemption = redemptionFor(status.balance, subtotal);
-        discount_cents = redemption.discount_cents;
+        discount_cents = coupon_discount_cents + redemption.discount_cents;
         points_redeemed = redemption.points;
       }
       // Explicit toggle, zero discount (balance dropped under 50 —
@@ -676,7 +702,7 @@ export async function POST(req: Request) {
         amount_off: totals.discount_cents + gift_cents,
         currency: "usd",
         duration: "once",
-        name: gift_cents > 0 ? "Gift card / loyalty" : "Loyalty points",
+        name: gift_cents > 0 ? "Gift card / discount" : coupon_discount_cents > 0 ? "Coupon WEEKEND5" : "Loyalty points",
       });
       discounts = [{ coupon: coupon.id }];
     }

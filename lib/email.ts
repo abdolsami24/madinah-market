@@ -78,7 +78,7 @@ export async function notifyOwner(order: NotifyOrder): Promise<void> {
     "",
     `Subtotal: ${formatCents(order.subtotal_cents)}`,
     (order.discount_cents ?? 0) > 0
-      ? `Loyalty discount${order.points_redeemed ? ` (${order.points_redeemed} pts)` : ""}: -${formatCents(order.discount_cents ?? 0)}`
+      ? `${order.items_json?.some((l) => l.name.startsWith("Coupon WEEKEND5")) ? "Coupon WEEKEND5 discount" : "Loyalty discount"}${order.points_redeemed ? ` (${order.points_redeemed} pts)` : ""}: -${formatCents(order.discount_cents ?? 0)}`
       : "",
     (order.service_fee_cents ?? 0) > 0
       ? `Service fee: ${formatCents(order.service_fee_cents ?? 0)}`

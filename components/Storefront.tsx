@@ -46,6 +46,7 @@ import DishPopup from "./DishPopup";
 import CompleteMeal from "./CompleteMeal";
 import FreeSodaPromo from "./FreeSodaPromo";
 import { freeSodaName, freeSodaState, promoEligibleSubtotalCents, WELCOME_SODA_MIN_CENTS, WELCOME_SODA_NAME } from "@/lib/promo";
+import { normalizeCouponCode, validateWeekend5 } from "@/lib/coupon";
 import { completeMealItems } from "@/lib/upsell";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import CurbsideHere from "./CurbsideHere";
@@ -183,6 +184,12 @@ export default function Storefront({
   const giftCodeRef = useRef("");
   const [giftBalance, setGiftBalance] = useState<number | null>(null);
   const [giftMsg, setGiftMsg] = useState("");
+  // Coupon WEEKEND5 (Sami, 2027-01-01): pickup $100+ eligible food,
+  // 5% off, expires Sun Jan 3 6:45 PM Denver. Preview only here —
+  // the server re-validates code/expiry/phone at checkout.
+  const [couponCode, setCouponCode] = useState("");
+  const [couponApplied, setCouponApplied] = useState(false);
+  const [couponMsg, setCouponMsg] = useState("");
   const [fee, setFee] = useState<FeeState>({ kind: "idle" });
   const [quoteNonce, setQuoteNonce] = useState(0);
   const [tipPercent, setTipPercent] = useState(10);
@@ -665,7 +672,19 @@ export default function Storefront({
     usePoints && pointsBalance !== null && pointsGate?.unlocked
       ? Math.min(Math.floor(pointsBalance / 50), Math.floor(subtotal / 200))
       : 0;
-  const discountPreview = redeemBlocks * 200;
+  const loyaltyPreview = redeemBlocks * 200;
+  const couponEligible = promoEligibleSubtotalCents(
+    lines.map((l) => ({ id: l.item.id, line_total_cents: l.line_total_cents }))
+  );
+  const couponCheck = couponApplied
+    ? validateWeekend5({
+        code: normalizeCouponCode(couponCode),
+        fulfillment,
+        eligible_subtotal_cents: couponEligible,
+      })
+    : null;
+  const couponPreview = couponCheck?.ok ? couponCheck.discount_cents : 0;
+  const discountPreview = loyaltyPreview + couponPreview;
   const tax = taxFor(subtotal - discountPreview);
   const tipCustomCents = tipCustom ? Math.round(Number(tipCustom) * 100) : NaN;
   const tip =
@@ -796,7 +815,7 @@ export default function Storefront({
   // enforces the same rule at checkout).
   const canSodaAvailable =
     menu.some((m) => m.id === "can-soda") && !unavailableSet.has("can-soda");
-  const promoSubtotal = promoEligibleSubtotalCents(lines.map((l) => ({ id: l.item.id, line_total_cents: l.line_total_cents })));
+  const promoSubtotal = couponEligible;
   const freeSodaEarned =
     canSodaAvailable && freeSodaState(promoSubtotal, fulfillment) === "earned";
   const welcomeEarned =
@@ -1113,6 +1132,12 @@ export default function Storefront({
     if (giftCode.trim() && giftBalance === null) {
       return setError("Tap Apply next to your gift card code first, or clear the code.");
     }
+    if (couponCode.trim() && !couponApplied) {
+      return setError("Tap Apply next to your coupon code first, or clear the code.");
+    }
+    if (couponApplied && couponCheck && !couponCheck.ok) {
+      return setError(couponCheck.error);
+    }
     setCheckoutStep(2);
     setTimeout(
       () =>
@@ -1145,6 +1170,12 @@ export default function Storefront({
       const problem = validatePickupTime(iso, new Date(), hoursCfg);
       if (problem) return setError(problem);
       scheduledFor = iso;
+    }
+    if (couponCode.trim() && !couponApplied) {
+      return setError("Tap Apply next to your coupon code first, or clear the code.");
+    }
+    if (couponApplied && couponCheck && !couponCheck.ok) {
+      return setError(couponCheck.error);
     }
     if (placingRef.current) return;
     placingRef.current = true;
@@ -1198,6 +1229,9 @@ export default function Storefront({
             : { tip_percent: tipPercent }),
           ...(usePoints ? { use_points: true } : {}),
           ...(giftCode.trim() ? { gift_card_code: giftCode.trim() } : {}),
+          ...(couponApplied && couponPreview > 0
+            ? { coupon_code: normalizeCouponCode(couponCode) }
+            : {}),
           ...(scheduledFor ? { scheduled_for: scheduledFor } : {}),
         }),
       });
@@ -1602,10 +1636,16 @@ export default function Storefront({
           <span>$0.00</span>
         </div>
       )}
-      {discountPreview > 0 && (
+      {loyaltyPreview > 0 && (
         <div className="row">
           <span>⭐ Loyalty discount ({redeemBlocks * 50} pts)</span>
-          <span>−{formatCents(discountPreview)}</span>
+          <span>−{formatCents(loyaltyPreview)}</span>
+        </div>
+      )}
+      {couponPreview > 0 && (
+        <div className="row">
+          <span>🎟️ Coupon WEEKEND5 (5% off)</span>
+          <span>−{formatCents(couponPreview)}</span>
         </div>
       )}
       {serviceFeePreview > 0 && (
@@ -2352,6 +2392,31 @@ export default function Storefront({
             )}
 
             <div className="field">
+              <label htmlFor="co-coupon">🎟️ Coupon code (optional)</label>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <input id="co-coupon" value={couponCode} placeholder="WEEKEND5"
+                  onChange={(e) => { setCouponCode(e.target.value); setCouponApplied(false); setCouponMsg(""); }} style={{ flex: 1 }} />
+                <button type="button" className="auth-link" disabled={!couponCode.trim()} onClick={() => {
+                  const check = validateWeekend5({
+                    code: normalizeCouponCode(couponCode),
+                    fulfillment,
+                    eligible_subtotal_cents: couponEligible,
+                  });
+                  if (check.ok) {
+                    setCouponApplied(true);
+                    setCouponMsg(`Coupon WEEKEND5 applied: −${formatCents(check.discount_cents)} (5% off) + 4 FREE Can Soda. Expires Sunday Jan 3, 6:45 PM.`);
+                  } else {
+                    setCouponApplied(false);
+                    setCouponMsg(check.error);
+                  }
+                }}>Apply</button>
+              </div>
+              {couponMsg && <div className="fee-msg">{couponMsg}</div>}
+              {couponApplied && couponCheck && !couponCheck.ok && (
+                <div className="fee-msg">{couponCheck.error}</div>
+              )}
+            </div>
+            <div className="field">
               <label htmlFor="co-gift">🎁 Gift card code (optional)</label>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <input id="co-gift" value={giftCode} placeholder="MADINAH-XXXX-XXXX-XXXX-XXXX"
@@ -2395,7 +2460,7 @@ export default function Storefront({
                     <span>
                       ⭐ Use my points — you have <strong>{pointsBalance} pts</strong>
                       {redeemBlocks > 0 && usePoints
-                        ? ` · ${formatCents(discountPreview)} off applied`
+                        ? ` · ${formatCents(loyaltyPreview)} off applied`
                         : ` · ${formatCents(Math.min(Math.floor(pointsBalance / 50) * 200, Math.floor(subtotal / 200) * 200))} off available`}
                     </span>
                   </label>

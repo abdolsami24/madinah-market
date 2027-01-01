@@ -253,7 +253,7 @@ export function buildFreshKdsPayload(
   }
   if ((order.discount_cents ?? 0) > 0) {
     costs.promoCodes = [
-      { name: "Loyalty discount", amount: formatCents(-(order.discount_cents ?? 0)) },
+      { name: order.items_json?.some((l) => l.name.startsWith("Coupon WEEKEND5")) ? "Coupon WEEKEND5" : "Loyalty discount", amount: formatCents(-(order.discount_cents ?? 0)) },
     ];
   }
 

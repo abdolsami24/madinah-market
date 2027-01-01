@@ -24,7 +24,8 @@ import { validatePickupTime, asapOrderingProblem } from "@/lib/hours";
 import { formatMonthlyOrderNumber } from "@/lib/orderNumber";
 import { checkGiftBalance, redeemGiftForOrder, restoreGiftForOrder, normalizeCode } from "@/lib/giftCard";
 import { markOrderPaid } from "@/lib/orders";
-import { applyFreeSodaPromo, hasFreeSoda } from "@/lib/promo";
+import { applyFreeSodaPromo, hasFreeSoda, promoEligibleSubtotalCents } from "@/lib/promo";
+import { normalizeCouponCode, validateWeekend5, weekend5AlreadyUsed, weekend5Line } from "@/lib/coupon";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +121,27 @@ export async function POST(req: Request) {
     fulfillment,
     !!pricingMenu["can-soda"] && !unavailable.has("can-soda")
   );
+  // Coupon WEEKEND5: same server rules as web checkout.
+  let coupon_discount_cents = 0;
+  const couponCode = normalizeCouponCode(body.coupon_code);
+  if (couponCode) {
+    const check = validateWeekend5({
+      code: couponCode,
+      fulfillment,
+      eligible_subtotal_cents: promoEligibleSubtotalCents(lines),
+    });
+    if (!check.ok) return bad(check.error);
+    try {
+      if (await weekend5AlreadyUsed(getServiceClient() as never, customer_phone)) {
+        return bad("Coupon WEEKEND5 was already used with this phone number.");
+      }
+    } catch (err) {
+      console.error("[app/checkout] coupon check failed:", err);
+      return bad("Coupon could not be checked. Please try again, or remove the coupon.", 500);
+    }
+    coupon_discount_cents = check.discount_cents;
+    lines = [...lines, weekend5Line(coupon_discount_cents)];
+  }
   const subtotal = lines.reduce((s, l) => s + l.line_total_cents, 0);
   const feeSettings = await getFeeSettings();
   const service_fee_cents = computeServiceFeeCents(subtotal, feeSettings.service_fee);
@@ -175,7 +197,7 @@ export async function POST(req: Request) {
     typeof body.tip_custom_cents === "number" ? body.tip_custom_cents : undefined);
   const customerUser = await verifyCustomerUser(req).catch(() => null);
 
-  let discount_cents = 0, points_redeemed = 0;
+  let discount_cents = coupon_discount_cents, points_redeemed = 0;
   if (body.use_points === true) {
     // Explicit toggle: never silently charge full price because the
     // session expired or the month re-locked after the preview.
@@ -185,7 +207,7 @@ export async function POST(req: Request) {
       if (!status.unlocked) return bad("Your points are locked this month — turn off Use my points to continue without the discount.");
       if (status.unlocked) {
         const r = redemptionFor(status.balance, subtotal);
-        discount_cents = r.discount_cents;
+        discount_cents = coupon_discount_cents + r.discount_cents;
         points_redeemed = r.points;
       }
       // Explicit toggle, zero discount (e.g. points held by a
