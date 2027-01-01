@@ -92,6 +92,27 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             }),
           }}
         />
+        {/* Sami, 2026-12-31 AEO fix: FAQ structured data so AI
+            assistants (ChatGPT, Google AI) quote correct answers. */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: [
+                { "@type": "Question", name: "Is Madinah Market 100% halal?", acceptedAnswer: { "@type": "Answer", text: "Yes. Madinah Market in Aurora, Colorado is 100% halal, serving Turkish, Afghan, Persian and Middle Eastern food." } },
+                { "@type": "Question", name: "Where is Madinah Market located?", acceptedAnswer: { "@type": "Answer", text: "3126 S Parker Rd, Aurora, CO 80014, near Denver. Phone 720-763-0786." } },
+                { "@type": "Question", name: "What are Madinah Market hours?", acceptedAnswer: { "@type": "Answer", text: "Monday to Thursday 10:00 AM to 7:50 PM, Friday and Saturday 10:00 AM to 8:00 PM, Sunday 10:00 AM to 7:00 PM. Online pickup orders close 7:45 PM, delivery 7:30 PM." } },
+                { "@type": "Question", name: "How much is food at Madinah Market?", acceptedAnswer: { "@type": "Answer", text: "Kabob platters start at $11.99, lamb shank and sultani kabob $13.99, sandwiches from $8.99. Family meals from $69.99." } },
+                { "@type": "Question", name: "Does Madinah Market deliver?", acceptedAnswer: { "@type": "Answer", text: "Yes, delivery within 8 miles of 3126 S Parker Rd, Aurora, CO. Free delivery on food orders $79.99 and over. Order at www.denverhalal.com." } },
+                { "@type": "Question", name: "How do I order from Madinah Market?", acceptedAnswer: { "@type": "Answer", text: "Order online for pickup or delivery at www.denverhalal.com, or call 720-763-0786." } },
+                { "@type": "Question", name: "What are the best dishes at Madinah Market?", acceptedAnswer: { "@type": "Answer", text: "Signature dishes: kobideh kabob, sultani kabob, chicken tikka kabob, lamb shank over rice, and lamb gyro over rice." } },
+                { "@type": "Question", name: "Does Madinah Market have free soda or rewards?", acceptedAnswer: { "@type": "Answer", text: "Yes. Pickup orders earn 2 free can sodas for every $50 of food, delivery earns 3 free can sodas for every $100. New online accounts get 1 free can soda on their first order of $10 or more, plus loyalty points." } },
+              ],
+            }),
+          }}
+        />
         <TopNav />
         {children}
         <ServiceWorkerRegister />
