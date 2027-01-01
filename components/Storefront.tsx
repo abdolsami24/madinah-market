@@ -15,6 +15,22 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import Link from "next/link";
+import { track } from "@vercel/analytics";
+
+// CRO funnel events (Sami, 2026-12-31): menu_view → add_to_bag →
+// checkout_start → order_paid, so we can see where customers stop.
+// Counts/values only — never name, phone, address or email.
+function funnel(event: string, data?: Record<string, string | number | boolean>) {
+  try { track(event, data); } catch { /* analytics never blocks ordering */ }
+}
+function funnelPaid(orderId: number, totalCents: number, fulfillment: string) {
+  try {
+    const key = `mm_paid_tracked_${orderId}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+  } catch { /* still send the event */ }
+  funnel("order_paid", { total_cents: totalCents, fulfillment });
+}
 import { formatCents, type MenuItem, type SelectedOption } from "@/lib/menu";
 import { displayDrinkLabel } from "@/lib/drinkLabel";
 import { getBrowserClient } from "@/lib/supabase/client";
@@ -280,6 +296,7 @@ export default function Storefront({
 
   // Load cart + URL state once on mount.
   useEffect(() => {
+    funnel("menu_view", { menu_items: menu.length });
     setCart(loadCart());
     setCartLoaded(true);
     const params = new URLSearchParams(window.location.search);
@@ -308,6 +325,7 @@ export default function Storefront({
               body: JSON.stringify({ order_id: orderParam, phone: saved.phone }) })
               .then((r) => r.json()).then((x) => {
                 if (x?.found && (x.order?.payment_status === "paid" || x.order?.payment_status === "test_paid")) {
+                  funnelPaid(orderParam, saved.total_cents ?? 0, saved.fulfillment ?? "pickup");
                   setSuccessOrder(orderParam); setCart([]); clearCart();
                 }
               }).catch(() => {});
@@ -342,6 +360,8 @@ export default function Storefront({
   // review step of a previous, closed checkout.
   useEffect(() => {
     if (!showCheckout) setCheckoutStep(0);
+    else funnel("checkout_start", { subtotal_cents: subtotal, item_count: itemCount, fulfillment });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showCheckout]);
 
   // The checkout screens scroll inside their own middle area (the bar
@@ -701,6 +721,10 @@ export default function Storefront({
           ? fee.delivery_charge_cents
           : 0;
   const total = subtotal - discountPreview + serviceFeePreview + tax + deliveryFee + tip;
+  // Mobile cart bar estimate (Sami CRO fix, 2026-12-31): same math as
+  // the bag breakdown — subtotal − discount + service fee + 8% tax +
+  // delivery — but WITHOUT tip, which is chosen at checkout.
+  const estTotalNoTip = total - tip;
   const giftPreview = giftBalance !== null ? (giftBalance >= total ? total : Math.max(0, Math.min(giftBalance, total - 50))) : 0;
   const duePreview = total - giftPreview;
   // Loyalty earn preview — the same rule the server awards by
@@ -748,6 +772,7 @@ export default function Storefront({
   // instructions merges; anything different stays a separate line.
   const addLine = useCallback(
     (item: MenuItem, qty: number, options: SelectedOption[], instructions: string) => {
+      funnel("add_to_bag", { item_id: item.id, qty });
       const incoming: CartLine = { id: item.id, qty, options, instructions };
       const key = lineKey(incoming);
       setCart((prev) => {
@@ -807,6 +832,7 @@ export default function Storefront({
   );
 
   const setPlainQty = useCallback((item: MenuItem, qty: number) => {
+    if (qty > plainQty(item.id)) funnel("add_to_bag", { item_id: item.id, qty: qty - plainQty(item.id) });
     setCart((prev) => {
       const idx = prev.findIndex(
         (l) => l.id === item.id && l.options.length === 0 && !l.instructions
@@ -821,7 +847,7 @@ export default function Storefront({
       next[idx] = { ...next[idx], qty: Math.min(qty, 50) };
       return next;
     });
-  }, []);
+  }, [plainQty]);
 
   const setLineQty = useCallback((key: string, qty: number) => {
     setCart((prev) =>
@@ -1048,10 +1074,11 @@ export default function Storefront({
     fulfillment === "delivery" &&
     (shipdayMode ? address.trim().length < 6 : fee.kind !== "ok");
 
-  // Checkout is a two-step flow (Sami's spec): first the customer chooses
-  // Sign in / Sign in with Google / Continue as guest — only then does the
-  // details form (name, phone, tip…) appear, prefilled when signed in.
-  const formOpen = !!accountEmail || guestChosen;
+  // Guest form first (Sami CRO fix, 2026-12-31): the details form shows
+  // immediately; sign-in is an optional banner above it (points /
+  // welcome soda), never a gate. Signed-in flow unchanged, prefilled.
+  const formOpen = true;
+  void guestChosen;
   const fullName = `${firstName} ${lastName}`.trim();
 
   // Step 1 → Step 2 (Review): the same client-side checks placeOrder
@@ -1205,6 +1232,7 @@ export default function Storefront({
         /* in-memory state still covers the test-mode path */
       }
       if (data.paid) {
+        funnelPaid(data.order_id as number, total, fulfillment);
         setSuccessOrder(data.order_id as number);
         setCart([]); clearCart(); setShowCheckout(false);
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1221,6 +1249,7 @@ export default function Storefront({
           body: JSON.stringify({ order_id: data.order_id }),
         });
         if (!payRes.ok) throw new Error("Test payment failed");
+        funnelPaid(data.order_id as number, total, fulfillment);
         setSuccessOrder(data.order_id as number);
         setCart([]);
         clearCart();
@@ -2002,9 +2031,9 @@ export default function Storefront({
 
             {checkoutStep === 1 && (
               <>
-            {!formOpen ? (
+            {!accountEmail ? (
               <div className="auth-box">
-                <strong>Sign in or continue as guest</strong>
+                <strong>⭐ Optional: sign in for points &amp; free soda — or just order below as guest</strong>
                 {earnPreview > 0 && (
                   <div className="fee-msg">
                     ⭐ Sign in to earn {earnPreview} point{earnPreview === 1 ? "" : "s"} on
@@ -2021,12 +2050,9 @@ export default function Storefront({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setGuestChosen(true);
-                      setSiOpen(false);
-                    }}
+                    onClick={() => setSiOpen(false)}
                   >
-                    👤 Continue as guest
+                    👤 Order as guest below
                   </button>
                 </div>
                 <button type="button" className="google-btn" onClick={googleSignIn}>
@@ -2070,7 +2096,7 @@ export default function Storefront({
                   </div>
                 )}
               </div>
-            ) : accountEmail ? (
+            ) : (
               <div className="auth-box">
                 <div className="fee-msg ok">
                   ✓ Signed in as {accountEmail} — your saved details are filled in below, and
@@ -2080,23 +2106,6 @@ export default function Storefront({
                 </div>
                 <button type="button" className="auth-link" onClick={inlineSignOut}>
                   Not you? Log out
-                </button>
-              </div>
-            ) : (
-              <div className="auth-box">
-                <span>👤 Checking out as guest · </span>
-                {earnPreview > 0 && (
-                  <span>
-                    ⭐ this order could earn {earnPreview} point
-                    {earnPreview === 1 ? "" : "s"} ·{" "}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="auth-link"
-                  onClick={() => setGuestChosen(false)}
-                >
-                  ← Back
                 </button>
               </div>
             )}
@@ -2576,7 +2585,8 @@ export default function Storefront({
         <>
           <div className="cart-bar">
             <span className="total">
-              🛒 {itemCount} item{itemCount === 1 ? "" : "s"} · Subtotal {formatCents(subtotal)}
+              🛒 {itemCount} item{itemCount === 1 ? "" : "s"} · Est. total {formatCents(estTotalNoTip)}
+              <small>incl. tax &amp; fees · + tip at checkout</small>
             </span>
             {orderingClosed ? (
               <span>🔴 Ordering closed</span>

@@ -1380,7 +1380,8 @@ a.card.home-card { text-decoration: none; color: var(--ink); }
   z-index: 40;
   box-shadow: 0 6px 20px rgba(90, 60, 30, 0.30);
 }
-.cart-bar .total { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cart-bar .total { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.cart-bar .total small { display: block; font-size: 0.7rem; font-weight: 600; opacity: 0.85; }
 .cart-bar button {
   background: var(--ink);
   color: #FFFEFA;
